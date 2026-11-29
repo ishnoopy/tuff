@@ -1,43 +1,38 @@
-# Hono REST API Template
+# TUFF backend
 
-A starter template for building REST APIs with Hono, MongoDB, and authentication middleware.
+REST API for TUFF, a strength-training log. Hono on Node, MongoDB through Mongoose, Redis for rate limiting.
 
-## Features
+## Run
 
-- 🚀 [Hono](https://hono.dev/) - Fast, Lightweight, Web-standards Web Framework
-- 🔐 JWT Authentication & Authorization
-- 🛡️ Role-based Access Control (RBAC)
-- 📁 Clean Architecture & Folder Structure
-- 🗄️ MongoDB Integration
-- ✨ TypeScript Support
-- 🔍 Input Validation with Zod
-- ⚡ Fast Development & Production Ready
+```bash
+pnpm install        # from the repo root
+cd backend && pnpm dev
+```
 
-### Directory Details:
+Environment variables are listed in `.env.example`. Development reads `.env.local`; production reads `.env`.
 
-- **controllers/**: Handles HTTP requests, validates input, and formats responses. Contains route-specific logic.
+## Check
 
-- **middlewares/**: Contains reusable middleware functions:
-  - Authentication checks
-  - Error handling
-  - Request/Response transformations
-  - Role-based guards
+```bash
+npx tsc --noEmit    # type check
+pnpm test           # Vitest
+```
 
-- **models/**: MongoDB schema definitions and interfaces for data structures.
+Tests that call the HTTP app need Redis on `localhost:6379`.
 
-- **repositories/**: Database operations and queries. Abstracts database interactions from business logic.
+## Layout
 
-- **routes/**: API endpoint definitions and route grouping. Maps URLs to controller functions.
+Request flow: `routes → controllers → services → repositories → models`.
 
-- **services/**: Contains core business logic, separated from HTTP layer. Handles complex operations and data processing.
+| Folder | Holds |
+|---|---|
+| `routes/` | Endpoint wiring, one file per resource |
+| `controllers/` | Input validation and HTTP responses |
+| `services/` | Business rules |
+| `repositories/` | All database reads and writes |
+| `models/` | Mongoose schemas and types |
+| `middlewares/` | Auth, error handling, logging, rate limiting |
+| `lib/` | Database, S3, web push and other external clients |
+| `utils/` | Shared helpers and error classes |
 
-- **lib/**: Core functionality and external integrations:
-  - Database connection
-  - Custom error classes
-  - Third-party service integrations
-
-- **utils/**: Helper functions and shared code:
-  - Constants
-  - Type definitions
-  - Formatting utilities
-  - Validation helpers
+The rules for each layer are in `AGENTS.md`.
