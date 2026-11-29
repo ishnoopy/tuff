@@ -1,14 +1,22 @@
 "use client";
 
-import BackButton from "@/components/BackButton";
+import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bug, Coffee, MessageSquareText, Send, Sparkles, TimerReset } from "lucide-react";
+import { format } from "date-fns";
+import {
+  Bug,
+  Coffee,
+  Lightbulb,
+  Loader2,
+  MessageSquareText,
+  Send,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
@@ -24,49 +32,31 @@ interface Feedback {
   createdAt: string;
 }
 
-const categoryOptions: Array<{
-  value: FeedbackCategory;
-  label: string;
-  hint: string;
-  accentClass: string;
-}> = [
-    {
-      value: "general",
-      label: "General",
-      hint: "Overall thoughts",
-      accentClass:
-        "border-primary bg-primary text-primary-foreground",
-    },
-    {
-      value: "bug",
-      label: "Bug Report",
-      hint: "Something is broken",
-      accentClass:
-        "border-destructive bg-destructive text-destructive-foreground",
-    },
-    {
-      value: "feature",
-      label: "Feature Request",
-      hint: "New idea or improvement",
-      accentClass:
-        "border-chart-4 bg-chart-4 text-secondary-foreground",
-    },
-  ];
+const MIN_LENGTH = 10;
+const MAX_LENGTH = 1000;
 
-const categoryMeta = {
+const categories: Record<
+  FeedbackCategory,
+  { label: string; Icon: LucideIcon; prompt: string }
+> = {
   general: {
+    label: "Thought",
     Icon: MessageSquareText,
-    accentClass: categoryOptions[0].accentClass,
+    prompt: "What's working for you, and what isn't?",
   },
   bug: {
+    label: "Bug",
     Icon: Bug,
-    accentClass: categoryOptions[1].accentClass,
+    prompt: "What did you do, what happened, and what did you expect instead?",
   },
   feature: {
-    Icon: Sparkles,
-    accentClass: categoryOptions[2].accentClass,
+    label: "Idea",
+    Icon: Lightbulb,
+    prompt: "What would you like TUFF to do, and when would you use it?",
   },
-} as const;
+};
+
+const categoryOrder: FeedbackCategory[] = ["general", "bug", "feature"];
 
 export default function FeedbackPage() {
   const { user } = useUser();
@@ -78,6 +68,7 @@ export default function FeedbackPage() {
     queryKey: ["feedbacks"],
     queryFn: () => api.get<{ data: Feedback[] }>("/api/feedbacks"),
   });
+  const feedbacks = feedbackData?.data ?? [];
 
   const submitFeedbackMutation = useMutation({
     mutationFn: (payload: { category: FeedbackCategory; message: string }) =>
@@ -86,164 +77,177 @@ export default function FeedbackPage() {
       setMessage("");
       setCategory("general");
       queryClient.invalidateQueries({ queryKey: ["feedbacks"] });
-      toast.success(
-        "Thank you for your feedback. Your support and suggestions are deeply appreciated.",
-      );
+      toast.success("Got it. Thanks for making TUFF better.");
     },
     onError: (error) => {
       toast.error(
         error instanceof Error
           ? error.message
-          : "Unable to submit feedback right now.",
+          : "Couldn't send that. Your message is still here, so try again.",
       );
     },
   });
 
+  const length = message.trim().length;
+  const charactersShort = Math.max(0, MIN_LENGTH - length);
+  const charactersLeft = MAX_LENGTH - message.length;
+
   const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    submitFeedbackMutation.mutate({
-      category,
-      message,
-    });
+    if (charactersShort > 0) return;
+    submitFeedbackMutation.mutate({ category, message });
   };
 
   return (
     <div className="min-h-screen pb-24">
-      <div className="p-4 max-w-2xl mx-auto space-y-5">
-        <div className="flex items-center justify-between">
-          <BackButton href="/dashboard" />
-        </div>
+      <div className="mx-auto max-w-2xl p-4">
+        <PageHeader
+          title="Feedback"
+          subtitle="Tell us what works, what breaks, and what should come next."
+        />
 
-        <Card className="overflow-hidden border-border bg-card">
-          <CardHeader className="relative space-y-2 pb-4">
-            <div className="absolute inset-0 pointer-events-none" />
-            <CardTitle className="relative text-3xl">Feedback Hub</CardTitle>
-            <p className="relative text-sm font-medium text-muted-foreground">
-              Tell us what works, what breaks, and what should come next.
-            </p>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="space-y-2">
-                <Label>Type</Label>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  {categoryOptions.map((option) => {
-                    const isActive = option.value === category;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        onClick={() => setCategory(option.value)}
-                        className={cn(
-                          "rounded-[20px] border px-3 py-3 text-left transition-colors",
-                          isActive
-                            ? option.accentClass
-                            : "border-border bg-card hover:bg-muted/50",
-                        )}
-                      >
-                        <p className="text-sm font-black">{option.label}</p>
-                        <p className={cn("text-xs font-medium", isActive ? "opacity-80" : "text-muted-foreground")}>{option.hint}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="message">Message</Label>
-                <Textarea
-                  id="message"
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  placeholder="Share details so we can act on it quickly..."
-                  className="min-h-40 resize-y"
-                  minLength={10}
-                  maxLength={1000}
-                  required
-                />
-                <p className="text-xs text-muted-foreground text-right">
-                  {message.length}/1000
-                </p>
-              </div>
-
-              <Button
-                type="submit"
-                className="w-full sm:w-auto"
-                disabled={submitFeedbackMutation.isPending}
-              >
-                <Send className="h-4 w-4" />
-                {submitFeedbackMutation.isPending
-                  ? "Submitting..."
-                  : "Submit feedback"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-
-        <Card className="border-border bg-card">
-          <CardHeader className="space-y-1">
-            <div className="flex items-center justify-between gap-3">
-              <CardTitle className="text-2xl">Recent Feedback</CardTitle>
-              <span className="inline-flex items-center rounded-full border border-border bg-muted px-2.5 py-1 text-xs font-black text-muted-foreground">
-                {feedbackData?.data?.length ?? 0} entries
-              </span>
-            </div>
-            <p className="text-sm font-medium text-muted-foreground">
-              {user?.isPioneer
-                ? "Recent feedback from all users."
-                : "Recent feedback entries sent from your account."}
-            </p>
-          </CardHeader>
-          <CardContent>
-            {isLoadingFeedback ? (
-              <p className="flex items-center gap-2 text-sm text-muted-foreground">
-                <TimerReset className="h-4 w-4 animate-spin" />
-                Loading feedback...
-              </p>
-            ) : feedbackData?.data?.length ? (
-              <div className="space-y-3">
-                {feedbackData.data.map((feedback) => (
-                  <article
-                    key={feedback.id}
-                    className="space-y-3 rounded-[24px] border border-border bg-background p-4"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span
-                        className={cn(
-                          "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-black uppercase tracking-wide",
-                          categoryMeta[feedback.category].accentClass,
-                        )}
-                      >
-                        {(() => {
-                          const Icon = categoryMeta[feedback.category].Icon;
-                          return <Icon className="h-3.5 w-3.5" />;
-                        })()}
-                        {feedback.category}
-                      </span>
-                      <span className="text-xs text-muted-foreground">
-                        {new Date(feedback.createdAt).toLocaleString()}
-                      </span>
-                    </div>
-                    {user?.isPioneer && (
-                      <p className="text-xs text-muted-foreground">
-                        User: {feedback.userId}
-                      </p>
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4 rounded-3xl border border-border bg-card p-5 shadow-sm"
+        >
+          <fieldset>
+            <legend className="mb-2 text-sm font-black">
+              What kind of feedback?
+            </legend>
+            <div
+              role="radiogroup"
+              aria-label="Feedback type"
+              className="grid grid-cols-3 gap-2"
+            >
+              {categoryOrder.map((value) => {
+                const { label, Icon } = categories[value];
+                const isActive = value === category;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    role="radio"
+                    aria-checked={isActive}
+                    onClick={() => setCategory(value)}
+                    className={cn(
+                      "flex h-12 cursor-pointer items-center justify-center gap-2 rounded-full border text-sm font-extrabold outline-none transition-colors duration-150 focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                      // Selection uses the app's one "selected" look; gold, green and red each mean something else here.
+                      isActive
+                        ? "border-secondary bg-secondary text-secondary-foreground"
+                        : "border-border bg-card text-foreground hover:bg-muted",
                     )}
-                    <p className="text-sm leading-relaxed text-foreground whitespace-pre-wrap">
-                      {feedback.message}
-                    </p>
-                  </article>
-                ))}
-              </div>
+                  >
+                    <Icon className="size-4" aria-hidden />
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <div className="space-y-2">
+            <Label htmlFor="message" className="text-sm font-black">
+              {categories[category].prompt}
+            </Label>
+            <Textarea
+              id="message"
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              className="min-h-36 resize-y"
+              maxLength={MAX_LENGTH}
+              aria-describedby="message-hint"
+              required
+            />
+            <p
+              id="message-hint"
+              aria-live="polite"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              {charactersShort > 0 && length > 0
+                ? `${charactersShort} more ${charactersShort === 1 ? "character" : "characters"} so we have something to go on.`
+                : charactersLeft <= 100
+                  ? `${charactersLeft} characters left.`
+                  : "A sentence or two is plenty."}
+            </p>
+          </div>
+
+          <Button
+            type="submit"
+            size="lg"
+            className="w-full"
+            disabled={submitFeedbackMutation.isPending || charactersShort > 0}
+          >
+            {submitFeedbackMutation.isPending ? (
+              <Loader2
+                className="animate-spin motion-reduce:animate-none"
+                aria-hidden
+              />
             ) : (
-              <p className="rounded-[24px] border border-dashed border-border p-6 text-center text-sm font-medium text-muted-foreground">
-                You have not submitted feedback yet.
+              <Send aria-hidden />
+            )}
+            {submitFeedbackMutation.isPending ? "Sending…" : "Send feedback"}
+          </Button>
+        </form>
+
+        <section aria-labelledby="sent-feedback" className="mt-8">
+          <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
+            <h2 id="sent-feedback" className="text-lg font-black">
+              {user?.isPioneer ? "From everyone" : "What you've sent"}
+            </h2>
+            {feedbacks.length > 0 && (
+              <p className="text-sm font-medium text-muted-foreground">
+                {feedbacks.length} {feedbacks.length === 1 ? "note" : "notes"}
               </p>
             )}
-          </CardContent>
-        </Card>
+          </div>
 
-        <div className="flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground text-center">
+          {isLoadingFeedback ? (
+            <div
+              aria-hidden
+              className="divide-y divide-border rounded-3xl border border-border bg-card px-5"
+            >
+              {Array.from({ length: 3 }, (_, i) => (
+                <div key={i} className="space-y-2 py-4">
+                  <div className="h-3 w-1/4 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+                  <div className="h-4 w-4/5 animate-pulse rounded bg-muted/70 motion-reduce:animate-none" />
+                </div>
+              ))}
+            </div>
+          ) : feedbacks.length > 0 ? (
+            <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-5">
+              {feedbacks.map((feedback) => {
+                const { label, Icon } = categories[feedback.category];
+                return (
+                  <li key={feedback.id} className="py-4">
+                    <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-muted-foreground">
+                      <span className="inline-flex items-center gap-1 font-black text-foreground">
+                        <Icon className="size-3.5" aria-hidden />
+                        {label}
+                      </span>
+                      <span aria-hidden>·</span>
+                      <time dateTime={feedback.createdAt}>
+                        {format(new Date(feedback.createdAt), "MMM d, h:mm a")}
+                      </time>
+                      {user?.isPioneer && (
+                        <span className="font-mono">{feedback.userId}</span>
+                      )}
+                    </p>
+                    <p className="mt-1.5 max-w-[65ch] whitespace-pre-wrap text-sm leading-relaxed text-foreground">
+                      {feedback.message}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <p className="rounded-3xl border border-dashed border-border px-5 py-8 text-center text-sm font-medium text-muted-foreground">
+              Nothing sent yet. Anything you send shows up here, so you can see
+              it landed.
+            </p>
+          )}
+        </section>
+
+        <footer className="mt-8 flex flex-col items-center gap-2 text-center text-xs font-medium text-muted-foreground">
           <p>
             Built by Aldrin Guasa. Visit{" "}
             <Link
@@ -256,11 +260,11 @@ export default function FeedbackPage() {
             </Link>
             .
           </p>
-          <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-black text-muted-foreground">
-            <Coffee className="h-3.5 w-3.5" />
-            Show some love • Buy me a coffee • GCash: 09455739860
-          </span>
-        </div>
+          <p className="inline-flex items-center gap-1.5">
+            <Coffee className="size-3.5" aria-hidden />
+            Buy me a coffee · GCash 09455739860
+          </p>
+        </footer>
       </div>
     </div>
   );

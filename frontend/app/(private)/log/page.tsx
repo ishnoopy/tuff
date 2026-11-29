@@ -68,7 +68,6 @@ import {
   PlusIcon,
   Timer,
   Trophy,
-  Undo2,
   XIcon,
 } from "lucide-react";
 import Image from "next/image";
@@ -1684,46 +1683,27 @@ export default function LogPage() {
                           </Dialog>
                         </div>
                         <AccordionContent className="px-3 py-2.5 space-y-2">
-                          {isSessionActive && !isLogged && (
-                            <div className="flex items-center justify-between gap-2">
-                              <p className="min-w-0 truncate text-xs font-medium text-muted-foreground">
-                                {exerciseItem.swappedFor
-                                  ? `Standing in for ${exerciseItem.swappedFor.name} today`
-                                  : ""}
-                              </p>
-                              <div className="flex shrink-0 items-center">
-                                {exerciseItem.swappedFor && (
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    className="text-xs font-black"
-                                    onClick={() =>
-                                      handleUndoSwap(
-                                        exerciseItem.swappedFor!.id,
-                                      )
-                                    }
-                                  >
-                                    <Undo2 aria-hidden />
-                                    Undo
-                                  </Button>
-                                )}
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  className="text-xs font-black"
-                                  onClick={() =>
-                                    setSwapTarget({
-                                      original:
-                                        exerciseItem.swappedFor ?? exercise,
-                                      current: exercise,
-                                    })
-                                  }
-                                >
-                                  <ArrowLeftRight aria-hidden />
-                                  Swap
-                                </Button>
-                              </div>
-                            </div>
+                          {isSessionActive && !isLogged && exerciseItem.swappedFor && (
+                            <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                              <ArrowLeftRight
+                                className="size-3.5 shrink-0"
+                                aria-hidden
+                              />
+                              <span className="min-w-0 truncate">
+                                In for {exerciseItem.swappedFor.name}, today
+                                only
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUndoSwap(exerciseItem.swappedFor!.id)
+                                }
+                                // The pseudo-element widens the tap area to thumb size without making the line taller.
+                                className="relative shrink-0 cursor-pointer font-black text-foreground underline underline-offset-4 outline-none after:absolute after:-inset-3 focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                              >
+                                Undo
+                              </button>
+                            </p>
                           )}
                           {isSessionActive &&
                             exerciseItem.swappedFor &&
@@ -1768,6 +1748,7 @@ export default function LogPage() {
                             })()}
                           {!isLogged &&
                             (latestExerciseLog ||
+                              isSessionActive ||
                               (hasRestTime && isActiveExercise)) && (
                               <div className="flex items-start gap-2">
                                 {latestExerciseLog && (
@@ -1815,6 +1796,29 @@ export default function LogPage() {
                                   </div>
                                 )}
 
+                                {isSessionActive && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setSwapTarget({
+                                        original:
+                                          exerciseItem.swappedFor ?? exercise,
+                                        current: exercise,
+                                      })
+                                    }
+                                    aria-label={`Swap ${exercise.name} for this session`}
+                                    className="relative ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1.5 text-foreground outline-none transition-colors after:absolute after:-inset-1.5 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                  >
+                                    <ArrowLeftRight
+                                      className="h-3.5 w-3.5 shrink-0"
+                                      aria-hidden
+                                    />
+                                    <span className="text-xs font-black">
+                                      Swap
+                                    </span>
+                                  </button>
+                                )}
+
                                 {hasRestTime && isActiveExercise && (
                                   <button
                                     onClick={() => {
@@ -1826,7 +1830,8 @@ export default function LogPage() {
                                     }}
                                     disabled={isTimerRunning}
                                     className={cn(
-                                      "ml-auto flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 transition-colors",
+                                      !isSessionActive && "ml-auto",
+                                      "flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 transition-colors",
                                       isTimerRunning
                                         ? "bg-muted/20 border-border/30 text-muted-foreground/50 cursor-not-allowed"
                                         : "bg-secondary border-secondary text-primary hover:bg-secondary/90 cursor-pointer",

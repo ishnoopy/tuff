@@ -61,34 +61,29 @@ const item = {
   show: { opacity: 1, y: 0 },
 };
 
-const patchNotesDetails = [
+const patchNotes = [
   {
-    date: "2026-03-30",
-    element: (
-      <p className="text-sm text-muted-foreground">
-        You can now create posts and share your progress with the community
-        using the Feed (see navbar).
-      </p>
-    ),
+    title: "Buddies replaces the feed",
+    body: "See who trained today and send a fist bump from one screen.",
   },
   {
-    date: "2026-03-30",
-    element: (
-      <p className="text-sm text-muted-foreground">
-        Follow other users and see their posts in the Feed.
-      </p>
-    ),
+    title: "Sessions, not single lifts",
+    body: "Recent workouts open into their exercises, each with a trend line, and copy out as JSON.",
   },
   {
-    date: "2026-03-30",
-    element: (
-      <p className="text-sm text-muted-foreground">
-        Update Profile Picture to your own.
-      </p>
-    ),
+    title: "Swap an exercise for the day",
+    body: "Machine taken? Swap it for one session. Your workout stays as it is.",
+  },
+  {
+    title: "Logging works with no signal",
+    body: "Sets save on your phone and sync when you're back online.",
+  },
+  {
+    title: "Exercise library",
+    body: "Browse every exercise and add your own, under Profile.",
   },
 ];
-const PATCH_NOTE_VERSION = "2026-03-30";
+const PATCH_NOTE_VERSION = "2026-11-29";
 const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ACTIVITY_TILE_SIZE = 14;
 const ACTIVITY_TILE_GAP = 4;
@@ -385,34 +380,32 @@ export default function DashboardPage() {
           onEscapeKeyDown={(e) => e.preventDefault()}
           onInteractOutside={(e) => e.preventDefault()}
         >
-          <DialogHeader className="space-y-2">
-            <DialogTitle className="text-2xl font-semibold text-center">
-              <AlertCircleIcon className="size-6" /> What&apos;s new in TUFF?
+          <DialogHeader className="text-left">
+            <DialogTitle className="text-2xl font-black">
+              What&apos;s new in TUFF
             </DialogTitle>
-            <DialogDescription className="text-center">
-              Here&apos;s what changed.
+            <DialogDescription>
+              Five things changed since you were last here.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-2 text-sm text-muted-foreground">
-            {patchNotesDetails.map((patchNote, index) => (
-              <div key={`${patchNote.date}-${index}`}>{patchNote.element}</div>
+          <ul className="space-y-3">
+            {patchNotes.map((note) => (
+              <li key={note.title}>
+                <p className="text-sm font-black text-foreground">
+                  {note.title}
+                </p>
+                <p className="text-sm font-medium text-muted-foreground">
+                  {note.body}
+                </p>
+              </li>
             ))}
-          </div>
-          <div className="rounded-md bg-muted px-4 py-3 mt-4 text-sm text-foreground border border-border flex items-center gap-2">
-            <span role="img" aria-label="gratitude">
-              🙏
-            </span>
-            <span>
-              Thank you for being a part of the TUFF community. Your support,
-              feedback, and dedication means a lot to us!
-            </span>
-          </div>
+          </ul>
           <DialogFooter>
             <Button
               onClick={handleClosePatchNotes}
               disabled={isAcknowledgingPatchNotes}
             >
-              {isAcknowledgingPatchNotes ? "Saving..." : "Close"}
+              {isAcknowledgingPatchNotes ? "Saving…" : "Got it"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -507,12 +500,12 @@ export default function DashboardPage() {
           {stats.map((stat) => (
             <motion.div key={stat.label} variants={item} className="h-full">
               <Card
-                className={`h-full bg-secondary border-secondary text-secondary-foreground shadow-sm transition-transform duration-200 group rounded-[28px] py-0 gap-0 hover:-translate-y-0.5 ${stat.classNames} ${
+                className={`h-full bg-secondary border-secondary text-secondary-foreground shadow-sm rounded-3xl py-0 gap-0 ${stat.classNames} ${
                   stat.showBuffer && isBufferUsedUp ? "ring-2 ring-primary" : ""
                 }`}
               >
                 <CardContent className="h-full p-4 text-left space-y-2">
-                  <div className="inline-flex items-center justify-start p-2 text-primary group-hover:scale-110 transition-transform">
+                  <div className="inline-flex items-center justify-start text-primary">
                     {typeof stat.icon === "string" ? (
                       <Image
                         src={stat.icon}
@@ -527,7 +520,7 @@ export default function DashboardPage() {
                   </div>
                   <div className="space-y-1">
                     <div>
-                      <p className="text-4xl font-black leading-none tracking-tight text-primary">
+                      <p className="font-mono text-4xl font-semibold leading-none tabular-nums text-primary">
                         {stat.value}
                       </p>
                       <p className="mt-3 text-sm font-extrabold text-secondary-foreground">
@@ -572,7 +565,7 @@ export default function DashboardPage() {
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1.5">
                   <CardTitle className="flex items-center gap-3">
-                    <h2 className="text-xl font-bold">Training Grid</h2>
+                    <h2 className="text-xl font-black tracking-tight">Training Grid</h2>
                   </CardTitle>
                 </div>
                 <Select
