@@ -1,4 +1,5 @@
-const CACHE_NAME = "tuff-shell-v3";
+// Bumped to drop route payloads cached by earlier versions, which hid new deploys.
+const CACHE_NAME = "tuff-shell-v4";
 const STATIC_ASSETS = ["/"];
 
 self.addEventListener("install", (event) => {
@@ -34,6 +35,12 @@ self.addEventListener("fetch", (event) => {
     url.origin !== self.location.origin ||
     url.pathname.startsWith("/api/")
   ) {
+    return;
+  }
+
+  // In-app navigation fetches each route's payload at the same URL on every deploy.
+  // Cached, it would keep serving the previous version's screens, so it always goes to the network.
+  if (url.searchParams.has("_rsc") || request.headers.get("RSC")) {
     return;
   }
 
