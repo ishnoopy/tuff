@@ -7,10 +7,12 @@ import GalleryRoutes from "./gallery.routes.js";
 import LogRoutes from "./log.routes.js";
 import PlanRoutes from "./plan.routes.js";
 import PostRoutes from "./post.routes.js";
+import PushRoutes from "./push.routes.js";
 import SettingRoutes from "./setting.routes.js";
 import UploadRoutes from "./upload.route.js";
 import UserRoutes from "./user.routes.js";
 import WorkoutRoutes from "./workout.routes.js";
+import WorkoutSessionRoutes from "./workout-session.routes.js";
 
 const groupRoutes = [
   UserRoutes,
@@ -26,6 +28,8 @@ const groupRoutes = [
   GalleryRoutes,
   CoachRoutes,
   BuddyRoutes,
+  PushRoutes,
+  WorkoutSessionRoutes,
 ] as const;
 
 export default groupRoutes;

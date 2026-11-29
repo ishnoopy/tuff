@@ -28,7 +28,7 @@ const steps = [
     title: "Create a Plan",
     description:
       "Set up your plan with workouts and exercises. You'll be guided through adding them automatically.",
-    color: "text-primary",
+    color: "text-foreground",
     bgColor: "bg-primary/10",
     href: "/plans?create=true",
   },
@@ -65,7 +65,8 @@ export function AppGuide() {
         <Button
           variant="outline"
           size="icon"
-          className="rounded-(--radius) shadow-sm"
+          aria-label="Quick start guide"
+          className="size-11 rounded-(--radius) shadow-sm"
         >
           <Info className="h-5 w-5" />
         </Button>
@@ -101,7 +102,7 @@ export function AppGuide() {
                       <span className="text-xs font-semibold text-muted-foreground">
                         {idx + 1}
                       </span>
-                      <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
+                      <h3 className="text-sm font-semibold text-foreground">
                         {step.title}
                       </h3>
                     </div>
@@ -120,7 +121,7 @@ export function AppGuide() {
             <div className="flex items-center justify-center gap-3 mb-3">
               <div className="flex flex-col items-center gap-2">
                 <div className="w-12 h-12 rounded-(--radius) bg-primary/10 border border-border/60 flex items-center justify-center">
-                  <FileText className="h-6 w-6 text-primary" />
+                  <FileText className="h-6 w-6 text-foreground" />
                 </div>
                 <span className="text-xs font-medium text-foreground">
                   Plan

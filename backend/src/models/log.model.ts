@@ -15,6 +15,8 @@ export interface ILog {
   sets: Array<ISetData>; // Array of set data
   rateOfPerceivedExertion?: number; // RPE: 6-10 (6=Easy, 7=Moderate, 8=Hard, 9=Very Hard, 10=Max)
   notes?: string; // General notes about the exercise performance
+  /** Id the client made up for this log, so a retried save is recognised instead of stored twice. */
+  clientId?: string;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -36,6 +38,7 @@ export interface ILogModel {
   sets: Array<ISetDataModel>; // Array of set data
   rate_of_perceived_exertion?: number; // RPE: 6-10 (6=Easy, 7=Moderate, 8=Hard, 9=Very Hard, 10=Max)
   notes?: string; // General notes about the exercise performance
+  client_id?: string;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -80,6 +83,7 @@ const LogSchema = new mongoose.Schema(
       max: 10,
     },
     notes: { type: String, required: false },
+    client_id: { type: String, required: false },
   },
   {
     timestamps: {
@@ -92,5 +96,10 @@ const LogSchema = new mongoose.Schema(
 // Index for efficient querying
 LogSchema.index({ user_id: 1, created_at: -1 });
 LogSchema.index({ user_id: 1, exercise_id: 1, created_at: -1 });
+// Partial so the many logs saved before client ids existed don't collide on a missing value.
+LogSchema.index(
+  { user_id: 1, client_id: 1 },
+  { unique: true, partialFilterExpression: { client_id: { $type: "string" } } },
+);
 
 export default model<ILogModel>("Log", LogSchema);

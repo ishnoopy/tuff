@@ -2,15 +2,5 @@
   "scripts": {
     "dev": "sh scripts/dev.sh",
     "build": "sh scripts/build-and-push.sh"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": ["bcrypt", "esbuild", "sharp", "unrs-resolver"],
-    "packageExtensions": {
-      "@hookform/resolvers": {
-        "peerDependencies": {
-          "zod": "*"
-        }
-      }
-    }
   }
 }

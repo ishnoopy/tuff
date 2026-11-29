@@ -1,8 +1,10 @@
 "use client";
 
 import { AppGuide } from "@/components/AppGuide";
+import { ErrorState } from "@/components/ErrorState";
 import { LoadingState } from "@/components/LoadingState";
 import { PageHeader } from "@/components/PageHeader";
+import { WorkoutSessions } from "@/components/WorkoutSessions";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -22,15 +24,26 @@ import {
 } from "@/components/ui/dialog";
 import { useGetRecentLogs } from "@/hooks/query/useLog";
 import { useGetStats } from "@/hooks/query/useStats";
+import { useGetWorkoutSessions } from "@/hooks/query/useWorkoutSession";
 import { api } from "@/lib/api";
 import { queryClient } from "@/lib/query-client";
 import { getDayName } from "@/lib/store";
+import { groupLogsIntoSessions } from "@/lib/workoutSession";
 import { motion } from "framer-motion";
-import { AlertCircleIcon, FlameIcon, Shield, TargetIcon } from "lucide-react";
+import {
+  AlertCircleIcon,
+  CheckCircle2Icon,
+  ChevronRightIcon,
+  FlameIcon,
+  Shield,
+  TargetIcon,
+} from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { useUser } from "../../providers";
+import { getHeroContent } from "./heroLines";
 import hero from "@/assets/hero.png";
 
 const container = {
@@ -89,10 +102,10 @@ function formatDateKey(date: Date) {
 
 function getActivityTileClass(exerciseCount: number) {
   if (exerciseCount === 0) return "bg-muted/90";
-  if (exerciseCount <= 2) return "bg-green-500";
-  if (exerciseCount <= 4) return "bg-green-600";
-  if (exerciseCount <= 6) return "bg-green-700";
-  return "bg-green-800";
+  if (exerciseCount <= 2) return "bg-chart-4/25";
+  if (exerciseCount <= 4) return "bg-chart-4/45";
+  if (exerciseCount <= 6) return "bg-chart-4/70";
+  return "bg-chart-4";
 }
 
 function getWorkoutActivityDays(
@@ -148,15 +161,8 @@ function getActivityYears(
     .sort((a, b) => b - a);
 }
 
-function formatRecentWorkoutDate(date: string) {
-  const parsedDate = new Date(date);
-
-  if (Number.isNaN(parsedDate.getTime())) {
-    return "";
-  }
-
-  return parsedDate.toLocaleDateString("en-CA");
-}
+const RECENT_LOG_LIMIT = 50;
+const RECENT_SESSION_COUNT = 5;
 
 export default function DashboardPage() {
   const { user } = useUser();
@@ -168,8 +174,20 @@ export default function DashboardPage() {
     new Date().getFullYear(),
   );
 
-  const { data: statsData } = useGetStats({ queryKey: ["stats"] });
-  const { data: recentLogs = [] } = useGetRecentLogs({ limit: 5 });
+  const {
+    data: statsData,
+    isLoading: isStatsLoading,
+  } = useGetStats({ queryKey: ["stats"] });
+  const { data: recentLogs } = useGetRecentLogs({ limit: RECENT_LOG_LIMIT });
+  const { data: savedSessions } = useGetWorkoutSessions();
+  const recentSessions = useMemo(() => {
+    const logs = recentLogs ?? [];
+    const sessions = groupLogsIntoSessions(logs, savedSessions);
+    // A full page can cut the oldest session mid-way, so that one is dropped.
+    const complete =
+      logs.length === RECENT_LOG_LIMIT ? sessions.slice(0, -1) : sessions;
+    return complete.slice(0, RECENT_SESSION_COUNT);
+  }, [recentLogs, savedSessions]);
 
   useEffect(() => {
     if (!user) return;
@@ -196,8 +214,15 @@ export default function DashboardPage() {
           },
         };
       });
-      setIsPatchNotesOpen(false);
+    } catch (error) {
+      console.error(
+        "Failed to acknowledge patch notes:",
+        error instanceof Error ? error.message : error,
+      );
+      toast.error("Couldn't save that. We'll show this again next time.");
     } finally {
+      // Close even on failure so a failed ack never traps the user in the dialog.
+      setIsPatchNotesOpen(false);
       setIsAcknowledgingPatchNotes(false);
     }
   };
@@ -282,26 +307,18 @@ export default function DashboardPage() {
   // Check if buffer is fully used up (reminder to log workout today)
   const isBufferUsedUp =
     bufferDaysUsed === restDaysBuffer && bufferDaysUsed > 0;
-  const heroName = user?.firstName || "Athlete";
-  const heroHeadline =
-    exercisesToday > 0
-      ? `You showed up, ${heroName}.`
-      : streak > 0
-        ? `Keep the streak hot, ${heroName}.`
-        : `Keep moving, ${heroName}.`;
-  const heroMessage =
-    exercisesToday > 0
-      ? "That training grid is alive today. Add another lift if you're still hungry."
-      : totalLogs === 0
-        ? "Start with one program exercise today and the training grid lights up automatically."
-        : "Log one program exercise today and give future you something to build on.";
+  const heroContent = getHeroContent({
+    name: user?.firstName || "Athlete",
+    exercisesToday,
+    streak,
+    totalLogs,
+  });
 
   const stats = [
     {
       icon: FlameIcon,
       value: streak.toString(),
       label: "Day Streak",
-      color: "text-red-500",
       showBuffer: true,
       classNames: "",
     },
@@ -309,14 +326,48 @@ export default function DashboardPage() {
       icon: TargetIcon,
       value: exercisesToday.toString(),
       label: "Exercises Today",
-      color: "text-primary",
       classNames: "",
     },
   ];
 
+  const header = (
+    <div className="flex items-start justify-between gap-4">
+      <PageHeader
+        title="Dashboard"
+        subtitle={`${dayName}, ${new Date().toLocaleDateString("en-US", {
+          month: "long",
+          day: "numeric",
+        })}`}
+      />
+      <div className="shrink-0 mt-1 flex items-center">
+        <AppGuide />
+      </div>
+    </div>
+  );
+
+  // Gate on missing data only, so a failed background refetch keeps showing cached stats.
   if (!statsData) {
-    // or use isLoading from useGetStats
-    return <LoadingState message="Loading your stats..." />;
+    return (
+      <div className="min-h-screen pb-24">
+        <div className="p-4 max-w-2xl mx-auto space-y-4">
+          {header}
+          {isStatsLoading ? (
+            <LoadingState message="Loading your stats..." />
+          ) : (
+            <ErrorState
+              icon={AlertCircleIcon}
+              title="Couldn't load your stats"
+              description="Check your connection and try again."
+              action={{
+                label: "Try again",
+                onClick: () =>
+                  queryClient.invalidateQueries({ queryKey: ["stats"] }),
+              }}
+            />
+          )}
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -339,7 +390,7 @@ export default function DashboardPage() {
               <AlertCircleIcon className="size-6" /> What&apos;s new in TUFF?
             </DialogTitle>
             <DialogDescription className="text-center">
-              Effective March 11, 2026:
+              Here&apos;s what changed.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2 text-sm text-muted-foreground">
@@ -347,7 +398,7 @@ export default function DashboardPage() {
               <div key={`${patchNote.date}-${index}`}>{patchNote.element}</div>
             ))}
           </div>
-          <div className="rounded-md bg-emerald-50 dark:bg-emerald-900/10 px-4 py-3 mt-4 text-sm text-emerald-900 dark:text-emerald-200 border border-emerald-200 dark:border-emerald-700 flex items-center gap-2">
+          <div className="rounded-md bg-muted px-4 py-3 mt-4 text-sm text-foreground border border-border flex items-center gap-2">
             <span role="img" aria-label="gratitude">
               🙏
             </span>
@@ -368,18 +419,7 @@ export default function DashboardPage() {
       </Dialog>
 
       <div className="p-4 max-w-2xl mx-auto space-y-4">
-        <div className="flex items-start justify-between gap-4">
-          <PageHeader
-            title="TUFF"
-            subtitle={`${dayName}, ${new Date().toLocaleDateString("en-US", {
-              month: "long",
-              day: "numeric",
-            })}`}
-          />
-          <div className="shrink-0 mt-1 flex items-center">
-            <AppGuide />
-          </div>
-        </div>
+        {header}
 
         {user && (
           <motion.div
@@ -408,17 +448,20 @@ export default function DashboardPage() {
                 className="relative z-10 ml-auto flex min-h-[230px] w-[70%] items-center p-4 sm:min-h-[190px] sm:p-6"
               >
                 <div className="w-full rounded-[24px] bg-chart-3 p-4 text-accent-foreground shadow-sm sm:p-5">
-                  <p className="text-[10px] font-black uppercase tracking-[0.35em] text-accent-foreground/90">
-                    Today Training
+                  <p className="flex items-center gap-1.5 text-xs font-black text-accent-foreground/90">
+                    {exercisesToday > 0 && (
+                      <CheckCircle2Icon className="size-3.5" aria-hidden />
+                    )}
+                    {heroContent.status}
                   </p>
-                  <h2 className="mt-2 text-2xl font-black leading-none tracking-tighter sm:text-3xl">
-                    {heroHeadline}
+                  <h2 className="mt-2 text-balance text-2xl font-black leading-[1.05] tracking-tight sm:text-3xl">
+                    {heroContent.headline}
                   </h2>
                   <p className="mt-2 text-xs font-semibold leading-snug text-accent-foreground/90 sm:text-sm">
-                    {heroMessage}
+                    {heroContent.message}
                   </p>
                   <Button asChild size="sm" className="mt-3">
-                    <Link href="/log">Log today</Link>
+                    <Link href="/log">{heroContent.cta}</Link>
                   </Button>
                 </div>
               </div>
@@ -438,7 +481,7 @@ export default function DashboardPage() {
                         <Shield className="h-5 w-5 text-accent" />
                       </div>
                       <div className="space-y-1 flex-1">
-                        <h3 className="font-semibold text-sm text-accent">
+                        <h3 className="font-semibold text-sm text-foreground">
                           Rest buffer used
                         </h3>
                         <p className="text-xs text-muted-foreground">
@@ -538,7 +581,7 @@ export default function DashboardPage() {
                     setSelectedActivityYear(Number(value))
                   }
                 >
-                  <SelectTrigger size="sm" className="w-24 shrink-0">
+                  <SelectTrigger className="w-24 shrink-0">
                     <SelectValue placeholder="Year" />
                   </SelectTrigger>
                   <SelectContent align="end">
@@ -617,8 +660,9 @@ export default function DashboardPage() {
                                 year: "numeric",
                               },
                             )}: ${activity.exerciseCount} exercise${activity.exerciseCount === 1 ? "" : "s"}`}
+                            role="img"
                             aria-label={`${activity.dateKey}: ${activity.exerciseCount} exercise${activity.exerciseCount === 1 ? "" : "s"}`}
-                            className={`shrink-0 rounded-[3px] border border-black ${getActivityTileClass(
+                            className={`shrink-0 rounded-[3px] border border-border ${getActivityTileClass(
                               activity.exerciseCount,
                             )}`}
                             style={{
@@ -640,7 +684,7 @@ export default function DashboardPage() {
                   {[0, 1, 3, 5, 7].map((count) => (
                     <span
                       key={count}
-                      className={`rounded-[3px] border border-black ${getActivityTileClass(count)}`}
+                      className={`rounded-[3px] border border-border ${getActivityTileClass(count)}`}
                       style={{
                         width: ACTIVITY_TILE_SIZE,
                         height: ACTIVITY_TILE_SIZE,
@@ -662,45 +706,32 @@ export default function DashboardPage() {
         >
           <Card className="gap-4 overflow-hidden border-border bg-card py-5">
             <CardHeader className="px-5 pb-0">
-              <CardTitle>
-                <h2 className="text-xl font-black tracking-tight">
-                  Recent Workouts
-                </h2>
-              </CardTitle>
+              <div className="flex items-center justify-between gap-3">
+                <CardTitle>
+                  <h2 className="text-xl font-black tracking-tight">
+                    Recent Workouts
+                  </h2>
+                </CardTitle>
+                {recentSessions.length > 0 && (
+                  <Link
+                    href="/logs/archive"
+                    className="-my-2 flex min-h-11 items-center gap-0.5 text-sm font-black text-foreground underline-offset-4 hover:underline"
+                  >
+                    All logs
+                    <ChevronRightIcon className="size-4" aria-hidden />
+                  </Link>
+                )}
+              </div>
             </CardHeader>
             <CardContent className="px-5">
-              {recentLogs.length > 0 ? (
-                <div className="divide-y divide-border border-t border-border">
-                  {recentLogs.map((log) => {
-                    const exerciseName = log.exerciseId?.name ?? "Workout";
-                    const workoutName = log.workoutId?.title ?? "Workout";
-                    const loggedDate = formatRecentWorkoutDate(log.createdAt);
-                    const setCount = log.sets.length;
-
-                    return (
-                      <div
-                        key={log.id}
-                        className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-3 last:pb-0"
-                      >
-                        <div className="min-w-0">
-                          <h3 className="truncate text-base font-black leading-tight text-card-foreground">
-                            {exerciseName}
-                          </h3>
-                          <p className="mt-0.5 truncate text-sm font-medium leading-tight text-muted-foreground">
-                            {workoutName}
-                            {loggedDate ? ` - ${loggedDate}` : ""}
-                          </p>
-                        </div>
-                        <div className="shrink-0 rounded-full bg-green-100 px-3 py-1 text-xs font-black leading-none text-green-700">
-                          {setCount} set{setCount === 1 ? "" : "s"}
-                        </div>
-                      </div>
-                    );
-                  })}
+              {recentSessions.length > 0 ? (
+                <div className="border-t border-border">
+                  <WorkoutSessions sessions={recentSessions} />
                 </div>
               ) : (
-                <p className="text-sm font-semibold text-muted-foreground">
-                  No workouts logged yet.
+                <p className="text-sm font-medium text-muted-foreground">
+                  No workouts logged yet. Finish one exercise and your session
+                  shows up here, ready to open and review.
                 </p>
               )}
             </CardContent>

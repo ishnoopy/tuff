@@ -50,6 +50,7 @@ const getExercisesQuerySchema = z.object({
     })
     .optional(),
   search: z.string().optional(),
+  muscle: z.string().trim().toLowerCase().min(1).max(40).optional(),
 });
 
 export async function getExercises(c: Context) {
@@ -66,6 +67,7 @@ export async function getExercises(c: Context) {
     page: params.data.page,
     limit: params.data.limit,
     search,
+    muscle: params.data.muscle,
   });
 
   return c.json(

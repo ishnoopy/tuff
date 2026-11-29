@@ -30,11 +30,13 @@ import {
   cn,
   formatSecondsToMinutesSeconds,
   getItemFromLocalStorage,
+  getRpeLabel,
 } from "@/lib/utils";
-import { ILog, ISetData } from "@/types";
+import { IExercise, ILog, ISetData } from "@/types";
 import {
   closestCenter,
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   useSensor,
   useSensors,
@@ -43,17 +45,21 @@ import {
 import {
   arrayMove,
   SortableContext,
+  sortableKeyboardCoordinates,
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { onlineManager } from "@tanstack/react-query";
 import { formatInTimeZone, fromZonedTime, toZonedTime } from "date-fns-tz";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   AlertCircleIcon,
   Check,
+  ArrowLeftRight,
   CheckCircle2,
+  CloudOff,
   GripVertical,
   HistoryIcon,
   InfoIcon,
@@ -61,6 +67,8 @@ import {
   Play,
   PlusIcon,
   Timer,
+  Trophy,
+  Undo2,
   XIcon,
 } from "lucide-react";
 import Image from "next/image";
@@ -76,6 +84,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -83,6 +92,8 @@ import {
 import { useTimer } from "@/contexts/TimerContext";
 import {
   getExerciseHistory,
+  type CreateLogPayload,
+  type LogRecord,
   useCreateLog,
   useGetLatestLogs,
   useGetSettings,
@@ -92,14 +103,25 @@ import {
 import {
   useGetAllWorkouts,
   useReorderWorkoutExercises,
+  useUpdateWorkout,
 } from "@/hooks/query/useWorkout";
+import { useSaveWorkoutSession } from "@/hooks/query/useWorkoutSession";
+import { getNextWeightHint } from "@/lib/progression";
 import ExerciseHistoryDialog from "./ExerciseHistoryDialog";
+import SwapExerciseDialog from "./SwapExerciseDialog";
 import { DrumPicker } from "@/components/DrumPicker";
 import {
+  clearActiveSession,
+  clearSwapStreak,
   finishSession,
   formatDuration,
   getActiveSession,
+  getLastSession,
+  getSessionSwaps,
+  getSwapStreaks,
+  setSessionSwaps,
   startSession,
+  swapStreakKey,
   summarizeSession,
   type WorkoutSession,
 } from "@/lib/workoutSession";
@@ -155,6 +177,31 @@ const DEFAULT_SETS = [
   },
 ];
 
+const DEFAULT_NUMBER_OF_SETS = 3;
+const CHECKED_SETS_STORAGE_KEY = "logCheckedSets";
+
+/** Builds an exercise's starting rows from last session's sets, or empty rows. */
+const buildPrefillSets = (previousSets?: { reps: number; weight: number }[]) =>
+  Array.from(
+    { length: previousSets?.length || DEFAULT_NUMBER_OF_SETS },
+    (_, index) => ({
+      setNumber: index + 1,
+      reps: previousSets?.[index]?.reps ?? 0,
+      weight: previousSets?.[index]?.weight ?? 0,
+      notes: "",
+    }),
+  );
+
+/** Reads the persisted done-ticks so they survive a reload or tab change. */
+const loadCheckedSets = (): Record<string, number[]> => {
+  try {
+    return JSON.parse(getItemFromLocalStorage(CHECKED_SETS_STORAGE_KEY) || "{}");
+  } catch (error) {
+    console.warn("Failed to load checked sets: ", error);
+    return {};
+  }
+};
+
 const CHEER_MESSAGES = [
   "Set logged. You chose strength today.",
   "You moved the needle. Stronger is the new baseline.",
@@ -169,6 +216,23 @@ const CHEER_MESSAGES = [
 type CheerMoment = {
   id: number;
   message: string;
+  /** Set when the cheer is for a personal record rather than a routine finish. */
+  isRecord?: boolean;
+};
+
+const formatKg = (value: number) =>
+  `${(Math.round(value * 100) / 100).toLocaleString("en-US")} kg`;
+
+/** The cheer line for a personal record, naming the lift and the number that moved. */
+const recordMessage = (record: LogRecord, exerciseName: string): string => {
+  switch (record.type) {
+    case "weight":
+      return `${formatKg(record.value)} on ${exerciseName}. That's ${formatKg(record.value - record.previous)} over your old best.`;
+    case "reps":
+      return `${record.value} reps on ${exerciseName}, up from ${record.previous}. Nobody did that for you.`;
+    case "volume":
+      return `${formatKg(record.value)} moved on ${exerciseName}. The most work you've ever put into it.`;
+  }
 };
 
 function PostSessionCheer({ cheer }: { cheer: CheerMoment | null }) {
@@ -239,6 +303,12 @@ function PostSessionCheer({ cheer }: { cheer: CheerMoment | null }) {
             }
             transition={{ delay: shouldReduceMotion ? 0 : 0.14, duration: 0.3 }}
           >
+            {cheer.isRecord && (
+              <p className="mb-1.5 inline-flex items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[11px] font-black text-primary-foreground">
+                <Trophy className="size-3" aria-hidden />
+                New record
+              </p>
+            )}
             <p className="text-base font-black leading-tight text-foreground sm:text-lg">
               {cheer.message}
             </p>
@@ -294,7 +364,15 @@ export default function LogPage() {
   const pathname = usePathname();
   const router = useRouter();
   const { isTimerRunning, timerExerciseId, startRestTime, stopRestTime } = useTimer();
-  const [checkedSets, setCheckedSets] = useState<Record<string, number[]>>({});
+  const [checkedSets, setCheckedSets] =
+    useState<Record<string, number[]>>(loadCheckedSets);
+  const [showFinishDialog, setShowFinishDialog] = useState<boolean>(false);
+  /** The exercise being swapped: what's showing now and the workout exercise it stands in for. */
+  const [swapTarget, setSwapTarget] = useState<{
+    original: IExercise;
+    current: IExercise;
+  } | null>(null);
+  const [historyError, setHistoryError] = useState<Record<string, boolean>>({});
   const hapticsRef = useRef<WebHaptics | null>(null);
   const cheerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [cheer, setCheer] = useState<CheerMoment | null>(null);
@@ -330,6 +408,17 @@ export default function LogPage() {
 
   const { data: settings } = useGetSettings();
 
+  // Every tick change (done, delete, reset, logged) flows through state, so one write covers them all.
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CHECKED_SETS_STORAGE_KEY,
+        JSON.stringify(checkedSets),
+      );
+    } catch (error) {
+      console.warn("Failed to save checked sets: ", error);
+    }
+  }, [checkedSets]);
 
   useEffect(() => {
     hapticsRef.current = new WebHaptics();
@@ -368,13 +457,17 @@ export default function LogPage() {
     return () => clearInterval(intervalId);
   }, [workoutSession, activeWorkoutId]);
 
-  const showPostSessionCheer = () => {
+  const showPostSessionCheer = (record?: {
+    message: string;
+  }) => {
     const message =
+      record?.message ??
       CHEER_MESSAGES[Math.floor(Math.random() * CHEER_MESSAGES.length)];
 
     setCheer({
       id: Date.now(),
       message,
+      isRecord: !!record,
     });
 
     if (cheerTimeoutRef.current) {
@@ -414,7 +507,7 @@ export default function LogPage() {
     },
   });
 
-  const { data: workouts } = useGetAllWorkouts({
+  const { data: workouts, isLoading: isWorkoutsLoading } = useGetAllWorkouts({
     planId: activePlanId,
     queryKey: ["workouts", activePlanId],
   });
@@ -423,16 +516,39 @@ export default function LogPage() {
     (workout) => workout.id === activeWorkoutId,
   );
 
+  const sessionSwaps = useMemo(
+    () => getSessionSwaps(activeWorkoutId, workoutSession),
+    [activeWorkoutId, workoutSession],
+  );
+
+  // Streaks only change when a session finishes, so they are re-read when the session does.
+  const swapStreaks = useMemo(
+    () => getSwapStreaks(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [workoutSession],
+  );
+
+  // Swaps are applied here, at the source, so logging, prefill, history and progress all follow the stand-in.
   const activeExercisesList = useMemo(() => {
     const activeExercises =
       workoutData?.exercises?.filter((exercise) => exercise.isActive) || [];
 
-    return [...activeExercises].sort((a, b) => {
-      const aOrder = a.order ?? Number.MAX_SAFE_INTEGER;
-      const bOrder = b.order ?? Number.MAX_SAFE_INTEGER;
-      return aOrder - bOrder;
-    });
-  }, [workoutData?.exercises]);
+    return [...activeExercises]
+      .sort((a, b) => {
+        const aOrder = a.order ?? Number.MAX_SAFE_INTEGER;
+        const bOrder = b.order ?? Number.MAX_SAFE_INTEGER;
+        return aOrder - bOrder;
+      })
+      .map((exerciseItem) => {
+        const standIn = sessionSwaps[exerciseItem.exercise.id];
+        return {
+          ...exerciseItem,
+          exercise: standIn ?? exerciseItem.exercise,
+          /** The workout's own exercise when a stand-in is showing. */
+          swappedFor: standIn ? exerciseItem.exercise : undefined,
+        };
+      });
+  }, [workoutData?.exercises, sessionSwaps]);
 
   const activeExerciseIds = useMemo(
     () => activeExercisesList.map((exercise) => exercise.exercise.id),
@@ -493,6 +609,9 @@ export default function LogPage() {
         tolerance: 8,
       },
     }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
   );
 
   const getTodayDateRange = () => {
@@ -509,7 +628,11 @@ export default function LogPage() {
 
   const { startOfDay, endOfDay } = getTodayDateRange();
 
-  const { data: todayLogs, refetch: refetchTodayLogs } = useGetTodayLogs(
+  const {
+    data: todayLogs,
+    refetch: refetchTodayLogs,
+    isLoading: isTodayLogsLoading,
+  } = useGetTodayLogs(
     {
       activePlanId,
       activeWorkoutId,
@@ -576,45 +699,70 @@ export default function LogPage() {
     );
   }, [todayLogs, activeExerciseIds, activeExerciseId, checkedSets, watchedSets]);
 
-  const createLogMutation = useCreateLog({
-    onSuccess: () => {
-      // Clear exercise history cache for the active exercise so it refetches when info icon is clicked
-      if (activeExerciseId) {
-        setExerciseHistoryCache((prev) => {
-          const updated = { ...prev };
-          delete updated[activeExerciseId];
-          return updated;
-        });
-      }
+  const createLogMutation = useCreateLog();
 
-      // Clear the per-set "done" marks now that the exercise is logged.
-      setCheckedSets((prev) => {
-        const updated = { ...prev };
-        delete updated[activeExerciseId];
-        return updated;
-      });
+  /**
+   * Queues the log and moves on at once. The save runs in the background and
+   * waits out a dead connection, so the lifter is never held at a spinner.
+   */
+  const queueLog = (payload: Omit<CreateLogPayload, "clientId">) => {
+    const exerciseId = payload.exerciseId;
+    const isOnline = onlineManager.isOnline();
 
-      toast.success("Log created successfully");
+    createLogMutation.mutate(
+      { ...payload, clientId: crypto.randomUUID() },
+      {
+        // Skipped when the save lands after a reload; only the cheer is lost, never the log.
+        onSuccess: (response) => {
+          const record = response.data.record;
+          // Offline, the cheer already fired at queue time.
+          if (!isOnline && !record) return;
+          showPostSessionCheer(
+            record && payload.exerciseName
+              ? { message: recordMessage(record, payload.exerciseName) }
+              : undefined,
+          );
+        },
+        onError: () => triggerErrorHapticFeedback(),
+      },
+    );
+
+    // Clear exercise history cache for the exercise so it refetches when info icon is clicked
+    setExerciseHistoryCache((prev) => {
+      const updated = { ...prev };
+      delete updated[exerciseId];
+      return updated;
+    });
+
+    // Clear the per-set "done" marks now that the exercise is logged.
+    setCheckedSets((prev) => {
+      const updated = { ...prev };
+      delete updated[exerciseId];
+      return updated;
+    });
+
+    setShowRpeDialog(false);
+    setPendingFormValues(null);
+
+    if (isOnline) {
+      toast.success("Exercise logged");
+    } else {
+      toast.success("Saved on this phone. It syncs when you're back online.");
       showPostSessionCheer();
+    }
 
-      // remove the key from the local storage
-      const draftDocumentCollection = getItemFromLocalStorage("logFormDrafts")
-        ? JSON.parse(getItemFromLocalStorage("logFormDrafts") || "")
-        : {};
-      delete draftDocumentCollection[activeExerciseId];
-      localStorage.setItem(
-        "logFormDrafts",
-        JSON.stringify(draftDocumentCollection),
-      );
+    // remove the key from the local storage
+    const draftDocumentCollection = getItemFromLocalStorage("logFormDrafts")
+      ? JSON.parse(getItemFromLocalStorage("logFormDrafts") || "")
+      : {};
+    delete draftDocumentCollection[exerciseId];
+    localStorage.setItem(
+      "logFormDrafts",
+      JSON.stringify(draftDocumentCollection),
+    );
 
-      form.reset();
-    },
-    onError: (error: Error) => {
-      console.error("Failed to create log", error);
-      triggerErrorHapticFeedback();
-      toast.error("Failed to create log. Please try again.");
-    },
-  });
+    form.reset();
+  };
 
   const updateLogMutation = useUpdateLog({
     onSuccess: () => {
@@ -683,17 +831,149 @@ export default function LogPage() {
     [todayLogs],
   );
 
-  const handleStartWorkout = () => {
+  const exercisesLeft = activeExerciseIds.filter(
+    (exerciseId) =>
+      !todayLogs?.some((log) => log.exerciseId?.id === exerciseId),
+  ).length;
+
+  const { mutate: saveWorkoutSession } = useSaveWorkoutSession();
+
+  /** Starts the workout clock; `resume` picks up today's finished session instead of 0:00. */
+  const handleStartWorkout = (resume = false) => {
     if (!activeWorkoutId || activeExerciseIds.length === 0) return;
-    setWorkoutSession(startSession(activePlanId, activeWorkoutId));
+
+    const lastSession = resume ? getLastSession() : null;
+    const canResume =
+      lastSession?.workoutId === activeWorkoutId &&
+      new Date(lastSession.finishedAt).toDateString() ===
+        new Date().toDateString();
+
+    // Ticks persist across reloads, so a fresh start must not inherit an earlier session's.
+    if (!resume) setCheckedSets({});
+
+    setWorkoutSession(
+      startSession(
+        activePlanId,
+        activeWorkoutId,
+        canResume ? lastSession.startedAt : undefined,
+        canResume ? lastSession.swaps : undefined,
+      ),
+    );
     triggerSuccessHapticFeedback();
   };
 
+  const saveSwaps = (swaps: typeof sessionSwaps) => {
+    const updated = setSessionSwaps(swaps);
+    if (updated) setWorkoutSession(updated);
+  };
+
+  /** Puts the workout's own exercise back in place of its stand-in. */
+  const handleUndoSwap = (originalId: string) => {
+    saveSwaps(
+      Object.fromEntries(
+        Object.entries(sessionSwaps).filter(([id]) => id !== originalId),
+      ),
+    );
+    handleExerciseChange(originalId);
+  };
+
+  const makeSwapPermanentMutation = useUpdateWorkout({
+    workoutId: activeWorkoutId,
+    enableToast: false,
+    queryKey: ["workouts", activePlanId],
+    onError: (error) => {
+      triggerErrorHapticFeedback();
+      toast.error(error.message || "Couldn't update the workout. Try again.");
+    },
+  });
+
+  /**
+   * Writes a stand-in into the workout itself, in the original's slot.
+   * The session's swap entry is left alone: once the workout no longer holds
+   * the original, the entry matches nothing.
+   */
+  const handleMakeSwapPermanent = (original: IExercise, standIn: IExercise) => {
+    if (!workoutData) return;
+
+    makeSwapPermanentMutation.mutate(
+      {
+        title: workoutData.title,
+        description: workoutData.description,
+        // The API numbers exercises by position, so they go back in their saved order.
+        exercises: [...workoutData.exercises]
+          .sort(
+            (a, b) =>
+              (a.order ?? Number.MAX_SAFE_INTEGER) -
+              (b.order ?? Number.MAX_SAFE_INTEGER),
+          )
+          .map((exerciseItem) => ({
+            exercise:
+              exerciseItem.exercise.id === original.id
+                ? standIn.id
+                : exerciseItem.exercise.id,
+            restTime: exerciseItem.restTime,
+            isActive: exerciseItem.isActive,
+          })),
+      },
+      {
+        onSuccess: () => {
+          clearSwapStreak(activeWorkoutId, original.id);
+          toast.success(`${standIn.name} is now part of ${workoutData.title}`);
+        },
+      },
+    );
+  };
+
+  /** Stands `replacement` in for the swap target until this session ends. */
+  const handleSwapExercise = (replacement: IExercise) => {
+    if (!swapTarget) return;
+    const originalId = swapTarget.original.id;
+    setSwapTarget(null);
+
+    // Picking the workout's own exercise again is just an undo.
+    if (replacement.id === originalId) {
+      handleUndoSwap(originalId);
+      return;
+    }
+    saveSwaps({ ...sessionSwaps, [originalId]: replacement });
+    handleExerciseChange(replacement.id);
+  };
+
   const handleFinishWorkout = () => {
-    finishSession();
+    setShowFinishDialog(false);
+    const finished = finishSession(exercisesLeft);
+    if (finished) saveWorkoutSession(finished);
     setWorkoutSession(null);
     triggerSuccessHapticFeedback();
     router.push("/log/summary");
+  };
+
+  /** Stops the clock without a summary; with nothing logged there is no workout to finish. */
+  const handleCancelWorkout = () => {
+    clearActiveSession();
+    setWorkoutSession(null);
+  };
+
+  const loadExerciseHistory = (exerciseId: string) => {
+    setLoadingHistory((prev) => ({ ...prev, [exerciseId]: true }));
+    setHistoryError((prev) => ({ ...prev, [exerciseId]: false }));
+    getExerciseHistory(exerciseId)
+      .then((response) => {
+        setExerciseHistoryCache((prev) => ({
+          ...prev,
+          [exerciseId]: response.data,
+        }));
+      })
+      .catch((error: unknown) => {
+        console.error(
+          "Failed to fetch exercise history",
+          error instanceof Error ? error.message : error,
+        );
+        setHistoryError((prev) => ({ ...prev, [exerciseId]: true }));
+      })
+      .finally(() => {
+        setLoadingHistory((prev) => ({ ...prev, [exerciseId]: false }));
+      });
   };
 
   // Save form draft to local storage on change
@@ -778,25 +1058,10 @@ export default function LogPage() {
       );
       form.setValue("notes", draftFormData.notes || "");
     } else {
-      const DEFAULT_NUMBER_OF_SETS = 3;
-      const previousSets = previousLogForExercise?.sets;
-      const numberOfSetsToResetTo =
-        previousSets?.length || DEFAULT_NUMBER_OF_SETS;
-
-      const prefillSets = Array.from(
-        { length: numberOfSetsToResetTo },
-        (_, index) => ({
-          setNumber: index + 1,
-          reps: previousSets?.[index]?.reps ?? 0,
-          weight: previousSets?.[index]?.weight ?? 0,
-          notes: "",
-        }),
-      );
-
       form.setValue("exerciseId", activeExerciseId);
       form.setValue("planId", activePlanId || "");
       form.setValue("workoutId", activeWorkoutId || "");
-      form.setValue("sets", prefillSets);
+      form.setValue("sets", buildPrefillSets(previousLogForExercise?.sets));
       form.setValue("rateOfPerceivedExertion", undefined);
       form.setValue("notes", "");
     }
@@ -869,20 +1134,143 @@ export default function LogPage() {
     });
   };
 
-  const handleRpeSelection = (rpe: number) => {
+  /** Saves the pending sets; `rpe` is omitted when the lifter skips the rating. */
+  const handleRpeSelection = (rpe?: number) => {
     if (!pendingFormValues) return;
 
-    const payload = {
+    triggerSuccessHapticFeedback();
+    queueLog({
       ...pendingFormValues,
       planId: activePlanId,
       workoutId: activeWorkoutId,
       exerciseId: activeExerciseId,
+      exerciseName: activeExercisesList.find(
+        (exerciseItem) => exerciseItem.exercise.id === activeExerciseId,
+      )?.exercise.name,
       rateOfPerceivedExertion: rpe,
-    };
-    triggerSuccessHapticFeedback();
-    createLogMutation.mutate(payload);
+    });
+  };
+
+  /** Logs only the ticked sets, so a lifter who stops early keeps what they did. */
+  const logCheckedSets = () => {
+    const checked = checkedSets[activeExerciseId] ?? [];
+    const values = form.getValues();
+    const emptyChecked = checked.filter(
+      (index) => (values.sets[index]?.reps ?? 0) <= 0,
+    );
+
+    if (emptyChecked.length > 0) {
+      setInvalidSets((prev) => ({ ...prev, [activeExerciseId]: emptyChecked }));
+      triggerErrorHapticFeedback();
+      return;
+    }
+
+    const doneSets = values.sets
+      .filter((_, index) => checked.includes(index))
+      .map((set, index) => ({ ...set, setNumber: index + 1 }));
+    if (doneSets.length === 0) return;
+
+    clearInvalidSetsForExercise(activeExerciseId);
+    onSubmit({ ...values, sets: doneSets });
+  };
+
+  /** Closes the effort dialog without saving and reopens the set that triggered it. */
+  const handleRpeNotDone = () => {
+
+    const checked = checkedSets[activeExerciseId] ?? [];
+    const allSetsChecked =
+      checked.length >= (form.getValues("sets")?.length ?? 0);
+
+    // Only the auto-submit (every set ticked) needs a set unticked to be reachable again.
+    if (allSetsChecked && checked.length > 0) {
+      if (isTimerRunning && timerExerciseId === activeExerciseId) {
+        stopRestTime();
+      }
+      setCheckedSets((prev) => ({
+        ...prev,
+        [activeExerciseId]: checked.slice(0, -1),
+      }));
+    }
+
     setShowRpeDialog(false);
     setPendingFormValues(null);
+  };
+
+  /** Removes a set row, keeps the done-ticks aligned, and offers an undo. */
+  const removeSet = (exerciseId: string, setIndex: number) => {
+    const currentSets = form.getValues("sets") ?? [];
+    const removedSet = currentSets[setIndex];
+    if (!removedSet) return;
+
+    const wasChecked = (checkedSets[exerciseId] ?? []).includes(setIndex);
+    const renumber = (sets: FormValues["sets"]) =>
+      sets.map((set, index) => ({ ...set, setNumber: index + 1 }));
+
+    form.setValue(
+      "sets",
+      renumber(currentSets.filter((_, index) => index !== setIndex)),
+      { shouldDirty: true },
+    );
+    setCheckedSets((prev) => ({
+      ...prev,
+      [exerciseId]: (prev[exerciseId] ?? [])
+        .filter((index) => index !== setIndex)
+        .map((index) => (index > setIndex ? index - 1 : index)),
+    }));
+    clearInvalidSetsForExercise(exerciseId);
+
+    toast(`Set ${setIndex + 1} removed`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          // The form holds one exercise at a time; skip if the lifter moved on.
+          if (form.getValues("exerciseId") !== exerciseId) return;
+
+          const latestSets = (form.getValues("sets") ?? []).slice();
+          const restoreIndex = Math.min(setIndex, latestSets.length);
+          latestSets.splice(restoreIndex, 0, removedSet);
+          form.setValue("sets", renumber(latestSets), { shouldDirty: true });
+          setCheckedSets((prev) => {
+            const shifted = (prev[exerciseId] ?? []).map((index) =>
+              index >= restoreIndex ? index + 1 : index,
+            );
+            return {
+              ...prev,
+              [exerciseId]: wasChecked ? [...shifted, restoreIndex] : shifted,
+            };
+          });
+        },
+      },
+    });
+  };
+
+  /** Puts the active exercise back to last session's numbers and clears its ticks and draft. */
+  const resetActiveExercise = () => {
+    const previousLogForExercise = latestLogs?.find(
+      (log) => log.exerciseId?.id === activeExerciseId,
+    );
+
+    form.setValue("sets", buildPrefillSets(previousLogForExercise?.sets));
+    form.setValue("rateOfPerceivedExertion", undefined);
+    form.setValue("notes", "");
+    clearInvalidSetsForExercise(activeExerciseId);
+    setCheckedSets((prev) => {
+      const updated = { ...prev };
+      delete updated[activeExerciseId];
+      return updated;
+    });
+
+    const draftDocumentCollection = getItemFromLocalStorage("logFormDrafts")
+      ? JSON.parse(getItemFromLocalStorage("logFormDrafts") || "")
+      : {};
+    delete draftDocumentCollection[activeExerciseId];
+    localStorage.setItem(
+      "logFormDrafts",
+      JSON.stringify(draftDocumentCollection),
+    );
+
+    void hapticsRef.current?.trigger([{ duration: 20 }]);
+    toast("Sets reset to last session");
   };
 
   const handleExerciseReorder = ({ active, over }: DragEndEvent) => {
@@ -901,8 +1289,22 @@ export default function LogPage() {
     const nextExerciseIds = arrayMove(orderedExerciseIds, oldIndex, newIndex);
     setOrderedExerciseIds(nextExerciseIds);
 
+    // The saved order belongs to the workout, so a stand-in goes back to the exercise it replaced.
+    // A swap made permanent leaves its entry behind, so only swaps showing right now are mapped.
+    const workoutIdByStandIn = new Map(
+      activeExercisesList.flatMap((exerciseItem) =>
+        exerciseItem.swappedFor
+          ? [[exerciseItem.exercise.id, exerciseItem.swappedFor.id] as const]
+          : [],
+      ),
+    );
+
     reorderWorkoutExercisesMutation.mutate(
-      { exerciseIds: nextExerciseIds },
+      {
+        exerciseIds: nextExerciseIds.map(
+          (exerciseId) => workoutIdByStandIn.get(exerciseId) ?? exerciseId,
+        ),
+      },
       {
         onError: () => {
           setOrderedExerciseIds(previousExerciseIds);
@@ -956,7 +1358,7 @@ export default function LogPage() {
           {/* Action Buttons */}
           <div className="flex items-center gap-1.5 absolute right-3 top-3 sm:relative sm:top-0 sm:right-0 z-10">
             <Button variant="ghost" size="icon-sm" asChild>
-              <Link href="/logs/archive">
+              <Link href="/logs/archive" aria-label="Log history">
                 <HistoryIcon className="h-4 w-4" />
               </Link>
             </Button>
@@ -966,7 +1368,7 @@ export default function LogPage() {
         <Select
           onValueChange={handleWorkoutChange}
           value={activeWorkoutId || ""}
-          disabled={isSessionActive}
+          disabled={isSessionActive && !!workoutData}
         >
           <SelectTrigger className="h-11 cursor-pointer rounded-full border-border bg-card px-4 font-black disabled:opacity-100">
             <SelectValue placeholder="Select workout" />
@@ -980,21 +1382,55 @@ export default function LogPage() {
           </SelectContent>
         </Select>
 
-        {!isSessionActive && !hasLoggedToday ? (
+        {isWorkoutsLoading || isTodayLogsLoading ? (
+          <div className="space-y-1.5" aria-busy="true" aria-label="Loading workout">
+            <div className="h-44 animate-pulse rounded-3xl bg-muted motion-reduce:animate-none" />
+            {[0, 1, 2].map((row) => (
+              <div
+                key={row}
+                className="h-12 animate-pulse rounded-3xl bg-muted/70 motion-reduce:animate-none"
+              />
+            ))}
+          </div>
+        ) : !workoutData ? (
+          <div className="rounded-3xl border-2 border-dashed border-border bg-card p-6 text-center">
+            <h2 className="text-lg font-black leading-tight">
+              {workouts?.length === 0
+                ? "No workouts in this plan"
+                : "Pick a workout"}
+            </h2>
+            <p className="mt-1 text-sm font-medium text-muted-foreground">
+              {workouts?.length === 0 ? (
+                <>
+                  Add one in{" "}
+                  <Link
+                    href="/plans"
+                    className="font-black text-foreground underline underline-offset-2"
+                  >
+                    Plans
+                  </Link>{" "}
+                  to start logging.
+                </>
+              ) : (
+                "Choose today's workout above to start logging."
+              )}
+            </p>
+          </div>
+        ) : !isSessionActive && !hasLoggedToday ? (
           <div className="space-y-3">
             <div className="rounded-3xl border-2 border-border bg-card p-6 text-center shadow-sm">
               <p className="text-[11px] font-black uppercase tracking-[0.14em] text-muted-foreground">
                 Ready to train
               </p>
               <h2 className="mt-1.5 text-2xl font-black leading-tight">
-                {workoutData?.title ?? "Your workout"}
+                {workoutData.title}
               </h2>
               <p className="mt-1 text-sm font-medium text-muted-foreground">
                 {activeExerciseIds.length}{" "}
                 {activeExerciseIds.length === 1 ? "exercise" : "exercises"}
               </p>
               <Button
-                onClick={handleStartWorkout}
+                onClick={() => handleStartWorkout()}
                 disabled={!activeWorkoutId || activeExerciseIds.length === 0}
                 className="mt-5 h-12 w-full rounded-full text-base font-black"
               >
@@ -1024,7 +1460,7 @@ export default function LogPage() {
         ) : (
           <>
             {isSessionActive ? (
-              <div className="sticky top-2 z-20 flex items-center gap-2.5 rounded-full border-2 border-border bg-card px-3 py-2 shadow-sm">
+              <div className="sticky top-2 z-20 flex items-center gap-2.5 rounded-full border-2 border-border bg-card py-1 pl-4 pr-1 shadow-sm">
                 <span className="shrink-0 font-mono text-sm font-semibold tabular-nums text-foreground">
                   {formatDuration(elapsedSeconds)}
                 </span>
@@ -1032,13 +1468,28 @@ export default function LogPage() {
                 <span className="shrink-0 text-[11px] font-black tabular-nums text-muted-foreground">
                   {progress}%
                 </span>
-                <Button
-                  onClick={handleFinishWorkout}
-                  size="sm"
-                  className="h-7 shrink-0 rounded-full px-3 text-[11px] font-black"
-                >
-                  Finish
-                </Button>
+                {hasLoggedToday ? (
+                  <Button
+                    onClick={() =>
+                      progress < 100
+                        ? setShowFinishDialog(true)
+                        : handleFinishWorkout()
+                    }
+                    size="sm"
+                    className="h-11 shrink-0 rounded-full px-4 text-xs font-black"
+                  >
+                    Finish
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={handleCancelWorkout}
+                    variant="outline"
+                    size="sm"
+                    className="h-11 shrink-0 rounded-full px-4 text-xs font-black"
+                  >
+                    Cancel
+                  </Button>
+                )}
               </div>
             ) : (
               <div className="rounded-3xl border-2 border-border bg-card p-4 shadow-sm">
@@ -1068,7 +1519,7 @@ export default function LogPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-9 flex-1 rounded-full text-xs font-black"
+                    className="h-11 flex-1 rounded-full text-xs font-black"
                     onClick={() => router.push("/log/summary")}
                   >
                     View summary
@@ -1076,8 +1527,8 @@ export default function LogPage() {
                   <Button
                     type="button"
                     size="sm"
-                    className="h-9 flex-1 rounded-full text-xs font-black"
-                    onClick={handleStartWorkout}
+                    className="h-11 flex-1 rounded-full text-xs font-black"
+                    onClick={() => handleStartWorkout(!isWorkoutCompletedToday)}
                   >
                     {isWorkoutCompletedToday ? "Train again" : "Continue"}
                   </Button>
@@ -1142,99 +1593,179 @@ export default function LogPage() {
                           isDragging && "bg-muted",
                         )}
                       >
-                        <AccordionTrigger
-                          className={`cursor-pointer py-3 px-3 hover:no-underline transition-colors ${
-                            isLogged ? "bg-muted/40" : "hover:bg-muted/30"
-                          }`}
+                        {/* Handle and info are siblings of the trigger: buttons cannot nest inside its button. */}
+                        <div
+                          className={cn(
+                            "flex items-center transition-colors [&>h3]:min-w-0 [&>h3]:flex-1",
+                            isLogged ? "bg-muted/40" : "hover:bg-muted/30",
+                          )}
                         >
-                          <div className="flex items-center gap-2 w-full">
-                            {isLogged && (
-                              <CheckCircle2 className="h-4 w-4 text-primary shrink-0" />
-                            )}
-                            {!isLogged && (
-                              <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-border bg-muted text-[10px] font-black text-muted-foreground">
-                                {index + 1}
-                              </span>
-                            )}
-                            <span
-                              className={`flex-1 text-left text-sm ${
-                                isLogged ? "font-medium" : ""
-                              } ${isActiveExercise ? "font-black text-accent" : ""}`}
-                            >
-                              {exercise.name}
-                            </span>
-                            {isLogged && (
-                              <span className="rounded-full bg-chart-4/15 px-2 py-0.5 text-[10px] font-black text-chart-4">
-                                Done
-                              </span>
-                            )}
+                          <button
+                            type="button"
+                            ref={setActivatorNodeRef}
+                            {...attributes}
+                            {...listeners}
+                            aria-label={`Reorder ${exercise.name}`}
+                            className="inline-flex size-11 shrink-0 cursor-grab touch-none items-center justify-center rounded-full text-muted-foreground active:cursor-grabbing"
+                          >
+                            <GripVertical className="h-4 w-4" />
+                          </button>
 
-                            <span
-                              ref={setActivatorNodeRef}
-                              {...attributes}
-                              {...listeners}
-                              className="shrink-0 inline-flex items-center justify-center rounded p-0.5 text-muted-foreground/70 cursor-grab active:cursor-grabbing touch-none"
-                              aria-hidden
-                            >
-                              <GripVertical className="h-3.5 w-3.5" />
-                            </span>
-
-                            <Dialog
-                              onOpenChange={(open) => {
-                                if (
-                                  open &&
-                                  !exerciseHistoryCache[exercise.id] &&
-                                  !loadingHistory[exercise.id]
-                                ) {
-                                  setLoadingHistory((prev) => ({
-                                    ...prev,
-                                    [exercise.id]: true,
-                                  }));
-                                  getExerciseHistory(exercise.id)
-                                    .then((response) => {
-                                      setExerciseHistoryCache((prev) => ({
-                                        ...prev,
-                                        [exercise.id]: response.data,
-                                      }));
-                                    })
-                                    .catch((error) => {
-                                      console.error(
-                                        "Failed to fetch exercise history",
-                                        error,
-                                      );
-                                    })
-                                    .finally(() => {
-                                      setLoadingHistory((prev) => ({
-                                        ...prev,
-                                        [exercise.id]: false,
-                                      }));
-                                    });
-                                }
-                              }}
-                            >
-                              <DialogTrigger asChild>
+                          <AccordionTrigger className="cursor-pointer items-center px-1 py-3 hover:no-underline">
+                            <div className="flex items-center gap-2 w-full">
+                              {isLogged ? (
+                                <CheckCircle2 className="h-4 w-4 text-chart-4 shrink-0" />
+                              ) : (
                                 <span
-                                  className="shrink-0 p-0.5 rounded hover:bg-muted/50 transition-colors cursor-pointer"
-                                  onClick={(e) => e.stopPropagation()}
+                                  className={cn(
+                                    "inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full border text-[10px] font-black",
+                                    isActiveExercise
+                                      ? "border-secondary bg-secondary text-primary"
+                                      : "border-border bg-muted text-muted-foreground",
+                                  )}
                                 >
-                                  <InfoIcon className="h-3.5 w-3.5 text-muted-foreground opacity-60" />
+                                  {index + 1}
                                 </span>
-                              </DialogTrigger>
-                              <ExerciseHistoryDialog
-                                exerciseName={exercise.name}
-                                restTime={exerciseItem.restTime}
-                                notes={exercise.notes}
-                                historyData={exerciseHistoryCache[exercise.id]}
-                                isLoading={loadingHistory[exercise.id] || false}
-                                userTimezone={userTimezone}
-                                exerciseDescription={exercise.description}
-                                exerciseImages={exercise.images}
-                                exerciseUserId={exercise.userId}
-                              />
-                            </Dialog>
-                          </div>
-                        </AccordionTrigger>
+                              )}
+                              <span
+                                className={cn(
+                                  "flex-1 text-left text-sm",
+                                  isLogged && "font-medium",
+                                  isActiveExercise &&
+                                    "font-black text-foreground",
+                                )}
+                              >
+                                {exercise.name}
+                              </span>
+                              {isLogged && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-chart-4/15 px-2 py-0.5 text-[10px] font-black text-chart-4">
+                                  {logData?.pendingSync && (
+                                    <CloudOff className="size-3" aria-hidden />
+                                  )}
+                                  {logData?.pendingSync ? "Done, will sync" : "Done"}
+                                </span>
+                              )}
+                            </div>
+                          </AccordionTrigger>
+
+                          <Dialog
+                            onOpenChange={(open) => {
+                              if (
+                                open &&
+                                !exerciseHistoryCache[exercise.id] &&
+                                !loadingHistory[exercise.id]
+                              ) {
+                                loadExerciseHistory(exercise.id);
+                              }
+                            }}
+                          >
+                            <DialogTrigger asChild>
+                              <button
+                                type="button"
+                                aria-label="Exercise info and history"
+                                className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted"
+                              >
+                                <InfoIcon className="h-4 w-4" />
+                              </button>
+                            </DialogTrigger>
+                            <ExerciseHistoryDialog
+                              exerciseName={exercise.name}
+                              restTime={exerciseItem.restTime}
+                              notes={exercise.notes}
+                              historyData={exerciseHistoryCache[exercise.id]}
+                              isLoading={loadingHistory[exercise.id] || false}
+                              hasError={historyError[exercise.id] || false}
+                              onRetry={() => loadExerciseHistory(exercise.id)}
+                              userTimezone={userTimezone}
+                              exerciseDescription={exercise.description}
+                              exerciseImages={exercise.images}
+                              exerciseUserId={exercise.userId}
+                            />
+                          </Dialog>
+                        </div>
                         <AccordionContent className="px-3 py-2.5 space-y-2">
+                          {isSessionActive && !isLogged && (
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="min-w-0 truncate text-xs font-medium text-muted-foreground">
+                                {exerciseItem.swappedFor
+                                  ? `Standing in for ${exerciseItem.swappedFor.name} today`
+                                  : ""}
+                              </p>
+                              <div className="flex shrink-0 items-center">
+                                {exerciseItem.swappedFor && (
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    className="text-xs font-black"
+                                    onClick={() =>
+                                      handleUndoSwap(
+                                        exerciseItem.swappedFor!.id,
+                                      )
+                                    }
+                                  >
+                                    <Undo2 aria-hidden />
+                                    Undo
+                                  </Button>
+                                )}
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  className="text-xs font-black"
+                                  onClick={() =>
+                                    setSwapTarget({
+                                      original:
+                                        exerciseItem.swappedFor ?? exercise,
+                                      current: exercise,
+                                    })
+                                  }
+                                >
+                                  <ArrowLeftRight aria-hidden />
+                                  Swap
+                                </Button>
+                              </div>
+                            </div>
+                          )}
+                          {isSessionActive &&
+                            exerciseItem.swappedFor &&
+                            (() => {
+                              const original = exerciseItem.swappedFor;
+                              const streak =
+                                swapStreaks[
+                                  swapStreakKey(activeWorkoutId, original.id)
+                                ];
+                              // Two finished sessions with this same swap make today the third running.
+                              if (
+                                streak?.standInId !== exercise.id ||
+                                streak.count < 2
+                              ) {
+                                return null;
+                              }
+
+                              return (
+                                <div className="flex items-center justify-between gap-2 rounded-2xl bg-muted/50 py-1 pl-3 pr-1">
+                                  <p className="min-w-0 text-xs font-medium text-foreground">
+                                    {streak.count + 1} sessions running with
+                                    this swap. Keep it in the workout?
+                                  </p>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="shrink-0 text-xs font-black"
+                                    disabled={
+                                      makeSwapPermanentMutation.isPending
+                                    }
+                                    onClick={() =>
+                                      handleMakeSwapPermanent(
+                                        original,
+                                        exercise,
+                                      )
+                                    }
+                                  >
+                                    Make permanent
+                                  </Button>
+                                </div>
+                              );
+                            })()}
                           {!isLogged &&
                             (latestExerciseLog ||
                               (hasRestTime && isActiveExercise)) && (
@@ -1250,7 +1781,7 @@ export default function LogPage() {
                                           "MMM d",
                                         )}
                                       </span>
-                                      <span className="opacity-40">•</span>
+                                      <span className="text-muted-foreground">•</span>
                                       {latestExerciseLog.sets
                                         ?.slice(0, 3)
                                         .map(
@@ -1263,7 +1794,7 @@ export default function LogPage() {
                                           ) => (
                                             <span
                                               key={idx}
-                                              className="inline-flex px-1 py-0.5 rounded bg-chart-4/15 text-chart-4 font-medium"
+                                              className="inline-flex px-1.5 py-0.5 rounded bg-muted text-foreground font-mono text-xs"
                                             >
                                               {s.reps}×{s.weight}kg
                                             </span>
@@ -1271,7 +1802,7 @@ export default function LogPage() {
                                         )}
                                       {latestExerciseLog.sets &&
                                         latestExerciseLog.sets.length > 3 && (
-                                          <span className="opacity-40">
+                                          <span className="text-muted-foreground">
                                             +{latestExerciseLog.sets.length - 3}
                                           </span>
                                         )}
@@ -1313,6 +1844,54 @@ export default function LogPage() {
                               </div>
                             )}
 
+                          {isActiveExercise &&
+                            !isLogged &&
+                            (() => {
+                              const hint = getNextWeightHint(latestExerciseLog);
+                              const ticked = checkedSets[exercise.id] ?? [];
+                              // Only last session's top sets move up; lighter warm-up sets and ticked sets stay.
+                              const isLiftable = (
+                                set: { weight: number },
+                                idx: number,
+                              ) =>
+                                set.weight === hint?.from &&
+                                !ticked.includes(idx);
+
+                              if (!hint || !watchedSets?.some(isLiftable)) {
+                                return null;
+                              }
+
+                              return (
+                                <div className="flex items-center justify-between gap-2 rounded-2xl bg-muted/50 py-1 pl-3 pr-1">
+                                  <p className="min-w-0 text-xs font-medium text-foreground">
+                                    {hint.from} kg felt{" "}
+                                    {getRpeLabel(
+                                      latestExerciseLog?.rateOfPerceivedExertion,
+                                    ).toLowerCase()}{" "}
+                                    last time. Ready for more?
+                                  </p>
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    className="shrink-0 font-mono text-xs font-semibold tabular-nums"
+                                    onClick={() =>
+                                      form.setValue(
+                                        "sets",
+                                        watchedSets.map((set, idx) =>
+                                          isLiftable(set, idx)
+                                            ? { ...set, weight: hint.to }
+                                            : set,
+                                        ),
+                                        { shouldDirty: true },
+                                      )
+                                    }
+                                  >
+                                    Use {hint.to} kg
+                                  </Button>
+                                </div>
+                              );
+                            })()}
+
                           {isLogged && logData ? (
                             editingExerciseId === exercise.id ? (
                               <div className="space-y-1.5">
@@ -1327,6 +1906,7 @@ export default function LogPage() {
 
                                     <DrumPicker
                                       className="flex-1"
+                                      label={`Reps, set ${idx + 1}`}
                                       value={set.reps}
                                       items={REP_ITEMS}
                                       onChange={(val) => {
@@ -1343,12 +1923,13 @@ export default function LogPage() {
                                       }}
                                     />
 
-                                    <span className="text-muted-foreground/40 text-xs font-black shrink-0">
+                                    <span className="text-muted-foreground text-xs font-black shrink-0">
                                       ×
                                     </span>
 
                                     <DrumPicker
                                       className="flex-1"
+                                      label={`Weight in kg, set ${idx + 1}`}
                                       value={set.weight}
                                       items={WEIGHT_ITEMS}
                                       formatValue={(v) =>
@@ -1370,7 +1951,7 @@ export default function LogPage() {
                                       }}
                                     />
 
-                                    <span className="text-muted-foreground/50 text-[10px] font-black shrink-0">
+                                    <span className="text-muted-foreground text-[10px] font-black shrink-0">
                                       kg
                                     </span>
 
@@ -1378,7 +1959,8 @@ export default function LogPage() {
                                       type="button"
                                       variant="ghost"
                                       size="icon"
-                                      className="h-6 w-6 shrink-0"
+                                      className="size-11 shrink-0"
+                                      aria-label={`Remove set ${idx + 1}`}
                                       disabled={editSets.length <= 1}
                                       onClick={() => {
                                         setEditSets((prev) =>
@@ -1462,16 +2044,24 @@ export default function LogPage() {
                                 {/* Sets Display */}
                                 <div className="space-y-1.5">
                                   <div className="flex items-center justify-end">
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="sm"
-                                      className="h-7 px-2 text-[11px] text-muted-foreground hover:text-accent"
-                                      onClick={() => startEditingLog(logData)}
-                                    >
-                                      <Pencil className="h-3 w-3 mr-1" />
-                                      Edit
-                                    </Button>
+                                    {logData.pendingSync ? (
+                                      // A queued log has no server id yet, so there is nothing to edit against.
+                                      <p className="py-1 text-[11px] font-medium text-muted-foreground">
+                                        Saved on this phone. Editing opens once
+                                        it syncs.
+                                      </p>
+                                    ) : (
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="sm"
+                                        className="h-7 px-2 text-[11px] text-muted-foreground hover:text-accent"
+                                        onClick={() => startEditingLog(logData)}
+                                      >
+                                        <Pencil className="h-3 w-3 mr-1" />
+                                        Edit
+                                      </Button>
+                                    )}
                                   </div>
                                   <div className="space-y-1">
                                     {logData.sets &&
@@ -1495,7 +2085,7 @@ export default function LogPage() {
                                               {set.notes}
                                             </span>
                                           )}
-                                          <CheckCircle2 className="h-3.5 w-3.5 text-primary shrink-0" />
+                                          <CheckCircle2 className="h-3.5 w-3.5 text-chart-4 shrink-0" />
                                         </div>
                                       ))}
                                   </div>
@@ -1555,6 +2145,7 @@ export default function LogPage() {
 
                                                     <DrumPicker
                                                       className="flex-1"
+                                                      label={`Reps, set ${idx + 1}`}
                                                       value={set.reps}
                                                       items={REP_ITEMS}
                                                       onChange={(val) => {
@@ -1568,10 +2159,11 @@ export default function LogPage() {
                                                       }}
                                                     />
 
-                                                    <span className="text-muted-foreground/40 text-xs font-black shrink-0">×</span>
+                                                    <span className="text-muted-foreground text-xs font-black shrink-0">×</span>
 
                                                     <DrumPicker
                                                       className="flex-1"
+                                                      label={`Weight in kg, set ${idx + 1}`}
                                                       value={set.weight}
                                                       items={WEIGHT_ITEMS}
                                                       formatValue={(v) => (Number.isInteger(v) ? String(v) : v.toFixed(1))}
@@ -1583,19 +2175,22 @@ export default function LogPage() {
                                                       }}
                                                     />
 
-                                                    <span className="text-muted-foreground/50 text-[10px] font-black shrink-0">kg</span>
+                                                    <span className="text-muted-foreground text-[10px] font-black shrink-0">kg</span>
 
                                                     <button
                                                       type="button"
                                                       disabled={!isThisSetChecked && set.reps <= 0}
-                                                      aria-label={isThisSetChecked ? "Mark set not done" : "Mark set done"}
-                                                      className={cn(
-                                                        "w-6 h-6 rounded-full border-2 shrink-0 flex items-center justify-center transition-all",
+                                                      aria-label={
                                                         isThisSetChecked
-                                                          ? "bg-chart-4 border-chart-4 text-card cursor-pointer"
-                                                          : set.reps <= 0
-                                                            ? "border-border/40 text-transparent opacity-40 cursor-not-allowed"
-                                                            : "border-border text-transparent hover:border-chart-4/50 cursor-pointer",
+                                                          ? `Mark set ${idx + 1} not done`
+                                                          : `Mark set ${idx + 1} done`
+                                                      }
+                                                      aria-pressed={isThisSetChecked}
+                                                      className={cn(
+                                                        "group h-11 w-11 shrink-0 flex items-center justify-center",
+                                                        !isThisSetChecked && set.reps <= 0
+                                                          ? "cursor-not-allowed"
+                                                          : "cursor-pointer",
                                                       )}
                                                       onClick={() => {
                                                         const totalSets = field.value?.length ?? 0;
@@ -1676,23 +2271,29 @@ export default function LogPage() {
                                                         }
                                                       }}
                                                     >
-                                                      <Check className="w-3 h-3" />
+                                                      <span
+                                                        className={cn(
+                                                          "w-6 h-6 rounded-full border-2 flex items-center justify-center transition-all",
+                                                          isThisSetChecked
+                                                            ? "bg-chart-4 border-chart-4 text-card"
+                                                            : set.reps <= 0
+                                                              ? "border-border text-transparent opacity-40"
+                                                              : "border-border text-transparent group-hover:border-chart-4/50",
+                                                        )}
+                                                      >
+                                                        <Check className="w-3 h-3" />
+                                                      </span>
                                                     </button>
 
                                                     <Button
                                                       type="button"
                                                       variant="ghost"
                                                       size="icon"
-                                                      className="h-6 w-6 shrink-0"
-                                                      onClick={() => {
-                                                        const sets = field.value?.slice() || [];
-                                                        sets.splice(idx, 1);
-                                                        sets.forEach((s, i) => { s.setNumber = i + 1; });
-                                                        field.onChange(sets);
-                                                        clearInvalidSetsForExercise(exercise.id);
-                                                      }}
+                                                      className="ml-2 size-9 shrink-0 text-muted-foreground"
+                                                      aria-label={`Remove set ${idx + 1}`}
+                                                      onClick={() => removeSet(exercise.id, idx)}
                                                     >
-                                                      <XIcon className="h-3 w-3" />
+                                                      <XIcon className="h-3.5 w-3.5" />
                                                     </Button>
                                                   </div>
                                                 );
@@ -1725,7 +2326,7 @@ export default function LogPage() {
                                                   type="button"
                                                   variant="outline"
                                                   size="sm"
-                                                  className="flex-1 h-8 text-xs border-dashed"
+                                                  className="flex-1 h-11 text-xs border-dashed"
                                                   onClick={() => {
                                                     const currentSets =
                                                       Array.isArray(field.value)
@@ -1755,86 +2356,23 @@ export default function LogPage() {
                                                   <PlusIcon className="h-3.5 w-3.5 mr-1" />
                                                   Add Set
                                                 </Button>
+                                                {(checkedSets[exercise.id] ?? []).length > 0 && (
+                                                  <Button
+                                                    type="button"
+                                                    size="sm"
+                                                    className="flex-1 h-11 text-xs font-black"
+                                                    onClick={logCheckedSets}
+                                                  >
+                                                    <Check className="h-3.5 w-3.5 mr-1" />
+                                                    Log exercise
+                                                  </Button>
+                                                )}
                                                 <Button
                                                   type="button"
                                                   variant="ghost"
                                                   size="sm"
-                                                  className="flex-1 h-8 text-xs text-muted-foreground hover:text-destructive"
-                                                  onClick={() => {
-                                                    const DEFAULT_NUMBER_OF_SETS = 3;
-                                                    const previousLogForExercise =
-                                                      latestLogs?.find(
-                                                        (log) =>
-                                                          log.exerciseId?.id ===
-                                                          activeExerciseId,
-                                                      );
-                                                    const numberOfSetsToResetTo =
-                                                      previousLogForExercise
-                                                        ?.sets?.length ||
-                                                      DEFAULT_NUMBER_OF_SETS;
-
-                                                    const createEmptySets = (
-                                                      numberOfSets: number = DEFAULT_NUMBER_OF_SETS,
-                                                    ) => {
-                                                      return Array.from(
-                                                        {
-                                                          length: numberOfSets,
-                                                        },
-                                                        (_, index) => ({
-                                                          setNumber: index + 1,
-                                                          reps: 0,
-                                                          weight: 0,
-                                                          notes: "",
-                                                        }),
-                                                      );
-                                                    };
-
-                                                    form.setValue(
-                                                      "sets",
-                                                      createEmptySets(
-                                                        numberOfSetsToResetTo,
-                                                      ),
-                                                    );
-                                                    form.setValue(
-                                                      "rateOfPerceivedExertion",
-                                                      undefined,
-                                                    );
-                                                    form.setValue("notes", "");
-                                                    clearInvalidSetsForExercise(
-                                                      activeExerciseId,
-                                                    );
-                                                    setCheckedSets((prev) => {
-                                                      const updated = { ...prev };
-                                                      delete updated[
-                                                        activeExerciseId
-                                                      ];
-                                                      return updated;
-                                                    });
-
-                                                    // Remove draft from local storage
-                                                    const draftDocumentCollection =
-                                                      getItemFromLocalStorage(
-                                                        "logFormDrafts",
-                                                      )
-                                                        ? JSON.parse(
-                                                            getItemFromLocalStorage(
-                                                              "logFormDrafts",
-                                                            ) || "",
-                                                          )
-                                                        : {};
-                                                    delete draftDocumentCollection[
-                                                      activeExerciseId
-                                                    ];
-                                                    localStorage.setItem(
-                                                      "logFormDrafts",
-                                                      JSON.stringify(
-                                                        draftDocumentCollection,
-                                                      ),
-                                                    );
-
-                                                    triggerErrorHapticFeedback();
-                                                    toast.success("Form reset");
-                                                  }}
+                                                  className="h-11 px-3 text-xs text-muted-foreground hover:text-destructive"
+                                                  onClick={resetActiveExercise}
                                                 >
                                                   Reset
                                                 </Button>
@@ -1862,11 +2400,55 @@ export default function LogPage() {
         )}
       </div>
 
-      {/* RPE Selection Dialog — must pick an effort level, cannot be dismissed */}
-      <Dialog open={showRpeDialog}>
+      <Dialog
+        open={!!swapTarget}
+        onOpenChange={(open) => !open && setSwapTarget(null)}
+      >
+        {swapTarget && (
+          <SwapExerciseDialog
+            current={swapTarget.current}
+            takenIds={new Set(activeExerciseIds)}
+            onSwap={handleSwapExercise}
+          />
+        )}
+      </Dialog>
+
+      <Dialog
+        open={showFinishDialog}
+        onOpenChange={setShowFinishDialog}
+      >
+        <DialogContent showCloseButton={false} className="max-w-[95vw] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Finish early?</DialogTitle>
+            <DialogDescription>
+              {exercisesLeft} {exercisesLeft === 1 ? "exercise" : "exercises"}{" "}
+              left. You can pick this workout back up later today.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setShowFinishDialog(false)}
+            >
+              Keep training
+            </Button>
+            <Button type="button" onClick={handleFinishWorkout}>
+              Finish workout
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Effort dialog: outside taps are ignored (sweaty mis-taps); Escape and "Not done yet" back out. */}
+      <Dialog
+        open={showRpeDialog}
+        onOpenChange={(open) => {
+          if (!open) handleRpeNotDone();
+        }}
+      >
         <DialogContent
           showCloseButton={false}
-          onEscapeKeyDown={(event) => event.preventDefault()}
           onPointerDownOutside={(event) => event.preventDefault()}
           onInteractOutside={(event) => event.preventDefault()}
           className="max-w-[95vw] sm:max-w-160 p-4 sm:p-5 space-y-4"
@@ -1875,7 +2457,10 @@ export default function LogPage() {
             <DialogTitle className="text-lg font-semibold text-center">
               How did that feel?
             </DialogTitle>
-            <DialogDescription className="text-xs text-center text-muted-foreground">
+            <DialogDescription
+              className="text-xs text-center text-muted-foreground"
+              aria-live="polite"
+            >
               Select your effort level
             </DialogDescription>
           </DialogHeader>
@@ -1915,8 +2500,9 @@ export default function LogPage() {
             ].map(({ rpe, emoji, label, description }) => (
               <button
                 key={rpe}
+                type="button"
                 onClick={() => handleRpeSelection(rpe)}
-                className="cursor-pointer group w-full flex items-center gap-3 px-3 py-3 rounded-lg border border-border/60 bg-background hover:bg-muted/30 hover:border-primary/40 transition-colors"
+                className="cursor-pointer group w-full flex items-center gap-3 px-3 py-3 rounded-lg border border-border/60 bg-background hover:bg-muted/30 hover:border-primary/40 transition-colors disabled:cursor-wait disabled:opacity-50"
                 aria-label={`RPE ${rpe}: ${label}`}
               >
                 <span className="text-2xl leading-none shrink-0">{emoji}</span>
@@ -1930,6 +2516,25 @@ export default function LogPage() {
                 </div>
               </button>
             ))}
+          </div>
+
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              className="flex-1 text-muted-foreground"
+              onClick={handleRpeNotDone}
+            >
+              Not done yet
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              className="flex-1"
+              onClick={() => handleRpeSelection()}
+            >
+              Skip rating
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

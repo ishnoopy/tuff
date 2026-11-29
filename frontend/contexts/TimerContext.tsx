@@ -1,7 +1,15 @@
 "use client";
 
+import { cancelRestTimerPush, scheduleRestTimerPush } from "@/lib/push";
 import { formatSecondsToMinutesSeconds } from "@/lib/utils";
-import React, { createContext, useContext, useEffect, useRef, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 
 interface TimerContextType {
@@ -21,18 +29,12 @@ const TimerContext = createContext<TimerContextType | undefined>(undefined);
 
 export function TimerProvider({ children }: { children: React.ReactNode }) {
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerEndTimeRef = useRef<number | null>(null);
   const [countdown, setCountdown] = useState<number>(0);
   const [isTimerRunning, setIsTimerRunning] = useState<boolean>(false);
   const [timerExerciseId, setTimerExerciseId] = useState<string | null>(null);
   const [timerExerciseName, setTimerExerciseName] = useState<string | null>(null);
   const [showTimerPill, setShowTimerPill] = useState<boolean>(false);
-
-  // Initialize audio element on mount
-  useEffect(() => {
-    audioRef.current = new Audio("/notif-sound.mp3");
-  }, []);
 
   const clearTimerInterval = () => {
     if (intervalRef.current) {
@@ -41,20 +43,23 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const completeRestTime = () => {
+  const completeRestTime = useCallback(() => {
     clearTimerInterval();
     timerEndTimeRef.current = null;
+
     setIsTimerRunning(false);
     setCountdown(0);
     setTimerExerciseId(null);
     setTimerExerciseName(null);
     setShowTimerPill(false);
 
-    if (audioRef.current) {
-      audioRef.current.play();
-    }
     toast.success("Rest time complete! 💪");
-  };
+
+    // The server push covers the backgrounded case. On screen the toast is enough, so recall the push.
+    if (document.visibilityState === "visible") {
+      cancelRestTimerPush();
+    }
+  }, []);
 
   const syncCountdown = () => {
     if (timerEndTimeRef.current === null) {
@@ -98,6 +103,8 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     setShowTimerPill(true);
     timerEndTimeRef.current = Date.now() + restTime * 1000;
     startTicking();
+    // Runs inside the tap that started the timer, which is what lets iOS show the permission prompt.
+    scheduleRestTimerPush(restTime, exerciseName);
   };
 
   const pauseRestTime = () => {
@@ -112,6 +119,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     clearTimerInterval();
     timerEndTimeRef.current = null;
     setIsTimerRunning(false);
+    cancelRestTimerPush();
   };
 
   const resumeRestTime = () => {
@@ -122,6 +130,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     setIsTimerRunning(true);
     timerEndTimeRef.current = Date.now() + countdown * 1000;
     startTicking();
+    scheduleRestTimerPush(countdown, timerExerciseName);
   };
 
   const stopRestTime = () => {
@@ -132,6 +141,7 @@ export function TimerProvider({ children }: { children: React.ReactNode }) {
     setTimerExerciseId(null);
     setTimerExerciseName(null);
     setShowTimerPill(false);
+    cancelRestTimerPush();
   };
 
   // Cleanup on unmount

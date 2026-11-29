@@ -29,14 +29,24 @@ type TimerMode = "stopwatch" | "countdown";
 
 export default function UtilityPage() {
   const [mode, setMode] = useState<TimerMode>("countdown");
-  const [time, setTime] = useState(0);
-  const [initialTime, setInitialTime] = useState(0);
-  const [isRunning, setIsRunning] = useState(false);
+  /** Countdown length in ms; unused by the stopwatch. */
+  const [durationMs, setDurationMs] = useState(0);
+  /** Time banked before the current run, in ms. */
+  const [bankedMs, setBankedMs] = useState(0);
+  /** Epoch ms when the current run started; null while paused. */
+  const [startedAt, setStartedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [customDialogOpen, setCustomDialogOpen] = useState(false);
   const [customMinutes, setCustomMinutes] = useState("");
   const [isRinging, setIsRinging] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+
+  const isRunning = startedAt !== null;
+  const elapsedMs =
+    bankedMs + (startedAt !== null ? Math.max(0, now - startedAt) : 0);
+  const remainingMs = Math.max(0, durationMs - elapsedMs);
+  const displayMs = mode === "countdown" ? remainingMs : elapsedMs;
 
   const playSound = useCallback(() => {
     if (soundEnabled && audioRef.current) {
@@ -59,112 +69,98 @@ export default function UtilityPage() {
     setIsRinging(false);
   }, []);
 
-  // Timer effect
+  // Repaints every frame while running; time comes from the clock, so a dropped frame never drifts.
   useEffect(() => {
-    let interval: NodeJS.Timeout;
+    if (startedAt === null) return;
 
-    if (isRunning) {
-      interval = setInterval(() => {
-        setTime((prevTime) => {
-          if (mode === "countdown") {
-            if (prevTime <= 1) {
-              setIsRunning(false);
-              playSound();
-              return 0;
-            }
-            return prevTime - 1;
-          } else {
-            return prevTime + 1;
-          }
-        });
-      }, 1000);
-    }
+    let frame = requestAnimationFrame(function tick() {
+      setNow(Date.now());
+      frame = requestAnimationFrame(tick);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [startedAt]);
 
-    return () => {
-      if (interval) {
-        clearInterval(interval);
-      }
-    };
-  }, [isRunning, mode, playSound]);
+  // Frames pause in a background tab, so the alarm runs on its own timeout.
+  useEffect(() => {
+    if (mode !== "countdown" || startedAt === null) return;
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, "0")}:${secs
-      .toString()
-      .padStart(2, "0")}`;
+    const timeout = setTimeout(
+      () => {
+        setStartedAt(null);
+        setBankedMs(durationMs);
+        playSound();
+      },
+      Math.max(0, startedAt + durationMs - bankedMs - Date.now()),
+    );
+    return () => clearTimeout(timeout);
+  }, [mode, startedAt, durationMs, bankedMs, playSound]);
+
+  const pause = () => {
+    setBankedMs(elapsedMs);
+    setStartedAt(null);
   };
 
   const handleStartPause = () => {
-    if (!isRunning && time === 0 && mode === "countdown") {
+    if (isRunning) {
+      pause();
+      return;
+    }
+    if (mode === "countdown" && remainingMs === 0) {
       return; // Do nothing if no time is set
     }
-    setIsRunning(!isRunning);
+    const startTime = Date.now();
+    setNow(startTime);
+    setStartedAt(startTime);
   };
 
   const handleReset = () => {
-    setIsRunning(false);
-    setTime(mode === "countdown" ? initialTime : 0);
+    setStartedAt(null);
+    setBankedMs(0);
   };
 
-  const handleClear = () => {
-    setIsRunning(false);
-    setTime(0);
-    setInitialTime(0);
-  };
-
-  const addTime = (seconds: number) => {
+  /** Stops the clock and sets a fresh countdown of `ms`. */
+  const setCountdown = (ms: number) => {
     setMode("countdown");
-    const newTime = time + seconds;
-    setTime(newTime);
-    setInitialTime(newTime);
-    if (isRunning) {
-      setIsRunning(false);
-    }
+    setStartedAt(null);
+    setBankedMs(0);
+    setDurationMs(Math.max(0, ms));
   };
 
-  const subtractTime = (seconds: number) => {
-    setMode("countdown");
-    const newTime = Math.max(0, time - seconds); // Prevent negative time
-    setTime(newTime);
-    setInitialTime(newTime);
-    if (isRunning) {
-      setIsRunning(false);
-    }
-  };
+  const handleClear = () => setCountdown(0);
+
+  const addTime = (seconds: number) =>
+    setCountdown(remainingMs + seconds * 1000);
+
+  const subtractTime = (seconds: number) =>
+    setCountdown(remainingMs - seconds * 1000);
 
   const handleCustomTimer = () => {
     const mins = parseInt(customMinutes) || 0;
-    const totalSeconds = mins * 60;
 
-    if (totalSeconds > 0) {
-      setMode("countdown");
-      setInitialTime(totalSeconds);
-      setTime(totalSeconds);
-      setIsRunning(false);
+    if (mins > 0) {
+      setCountdown(mins * 60_000);
       setCustomMinutes("");
       setCustomDialogOpen(false);
     }
   };
 
   const handleModeChange = (newMode: TimerMode) => {
+    setCountdown(0);
     setMode(newMode);
-    setIsRunning(false);
-    setTime(0);
-    setInitialTime(0);
   };
 
-  const getProgress = () => {
-    if (mode === "countdown" && initialTime > 0) {
-      return (time / initialTime) * 100;
-    }
-    return 100;
-  };
+  const totalSeconds = Math.floor(displayMs / 1000);
+  const pad = (value: number, length = 2) =>
+    value.toString().padStart(length, "0");
+  const clock = `${pad(Math.floor(totalSeconds / 60))}:${pad(totalSeconds % 60)}`;
+  const milliseconds = pad(Math.floor(displayMs % 1000), 3);
+
+  const progress =
+    mode === "countdown" && durationMs > 0 ? remainingMs / durationMs : 1;
 
   const radius = 120;
   const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset =
-    circumference - (getProgress() / 100) * circumference;
+  const strokeDashoffset = circumference - progress * circumference;
 
   return (
     <div className="min-h-screen pb-24">
@@ -172,7 +168,7 @@ export default function UtilityPage() {
       <audio ref={audioRef} src="/alarm.mp3" />
 
       <div className="mx-auto w-full max-w-2xl space-y-5 p-4">
-        <PageHeader title="Utility" subtitle="Rest timer and stopwatch" />
+        <PageHeader title="Utility" subtitle="Rest timer and stopwatch, down to the millisecond" />
 
         {/* Mode Toggle */}
         <div className="grid grid-cols-2 gap-2 rounded-full bg-secondary p-1">
@@ -229,7 +225,7 @@ export default function UtilityPage() {
                   strokeDasharray={circumference}
                   strokeDashoffset={strokeDashoffset}
                   strokeLinecap="round"
-                  className="text-accent transition-all duration-1000 ease-linear"
+                  className="text-accent"
                 />
               )}
             </svg>
@@ -237,8 +233,18 @@ export default function UtilityPage() {
             {/* Center content */}
             <div className="absolute inset-0 flex items-center justify-center">
               <div className="text-center">
-                <div className="text-6xl font-black leading-none tracking-normal tabular-nums text-foreground">
-                  {formatTime(time)}
+                <div
+                  role="timer"
+                  aria-label={`${clock} ${mode}`}
+                  className="flex items-baseline justify-center font-mono leading-none tabular-nums text-foreground"
+                >
+                  <span className="text-5xl font-semibold">{clock}</span>
+                  <span
+                    aria-hidden
+                    className="text-2xl font-semibold text-muted-foreground"
+                  >
+                    .{milliseconds}
+                  </span>
                 </div>
                 <p className="mt-2 text-xs font-black uppercase tracking-[0.25em] text-muted-foreground">
                   {mode}
@@ -283,7 +289,7 @@ export default function UtilityPage() {
                 size="lg"
                 onClick={() => subtractTime(5)}
                 className="w-full"
-                disabled={time < 5}
+                disabled={remainingMs < 5000}
               >
                 -5s
               </Button>
@@ -292,7 +298,7 @@ export default function UtilityPage() {
                 size="lg"
                 onClick={() => subtractTime(10)}
                 className="w-full"
-                disabled={time < 10}
+                disabled={remainingMs < 10_000}
               >
                 -10s
               </Button>
@@ -306,7 +312,7 @@ export default function UtilityPage() {
             onClick={handleStartPause}
             size="lg"
             className="flex-1 h-14 text-lg gap-2"
-            disabled={!isRunning && time === 0 && mode === "countdown"}
+            disabled={!isRunning && remainingMs === 0 && mode === "countdown"}
           >
             {isRunning ? (
               <>
@@ -325,15 +331,17 @@ export default function UtilityPage() {
             size="lg"
             variant="outline"
             className="h-14 px-5"
+            aria-label="Reset"
           >
             <RotateCcw className="h-5 w-5" />
           </Button>
-          {mode === "countdown" && initialTime > 0 && (
+          {mode === "countdown" && durationMs > 0 && (
             <Button
               onClick={handleClear}
               size="lg"
               variant="outline"
               className="h-14 px-5"
+              aria-label="Clear timer"
             >
               <X className="h-5 w-5" />
             </Button>
@@ -343,6 +351,7 @@ export default function UtilityPage() {
             size="lg"
             variant="ghost"
             className="h-14 px-5"
+            aria-label={soundEnabled ? "Mute alarm" : "Unmute alarm"}
           >
             {soundEnabled ? (
               <Volume2 className="h-5 w-5" />
@@ -353,7 +362,7 @@ export default function UtilityPage() {
         </div>
 
         {/* Hint text */}
-        {!isRunning && time === 0 && mode === "countdown" && (
+        {!isRunning && remainingMs === 0 && mode === "countdown" && (
           <p className="text-center text-sm font-medium text-muted-foreground">
             Set a time to start the countdown
           </p>

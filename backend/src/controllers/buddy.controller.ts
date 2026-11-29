@@ -106,3 +106,13 @@ export async function getNudgeStatus(c: Context) {
     StatusCodes.OK,
   );
 }
+
+export async function getBuddyActivity(c: Context) {
+  const userId = c.get("user").id;
+  const activity = await buddyService.getBuddyActivity(userId);
+
+  return c.json(
+    { success: true, data: activity },
+    StatusCodes.OK,
+  );
+}

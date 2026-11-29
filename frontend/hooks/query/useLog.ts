@@ -1,7 +1,10 @@
 import { api } from "@/lib/api";
-import { ILog } from "@/types";
+import { omit } from "lodash";
+import { useMemo } from "react";
+import { IExercise, ILog, IPlan, IWorkout } from "@/types";
 import {
   useMutation,
+  useMutationState,
   useQuery,
   useQueryClient,
   type UseMutationOptions,
@@ -19,7 +22,14 @@ interface Setting {
   updatedAt?: string;
 }
 
-interface CreateLogPayload {
+/** Key the offline queue registers its defaults under; every new-log mutation must use it. */
+export const CREATE_LOG_KEY = ["createLog"] as const;
+
+export interface CreateLogPayload {
+  /** Made up on the device so a retried save is recognised by the server, not stored twice. */
+  clientId: string;
+  /** Shown while the log is queued; never sent to the server. */
+  exerciseName?: string;
   planId: string;
   workoutId: string;
   exerciseId: string;
@@ -29,8 +39,20 @@ interface CreateLogPayload {
     weight: number;
     notes?: string;
   }>;
+  rateOfPerceivedExertion?: number;
   durationMinutes?: number;
   notes?: string;
+}
+
+/** The personal record a new log beat, if any. Weight and volume are in kg. */
+export interface LogRecord {
+  type: "weight" | "reps" | "volume";
+  value: number;
+  previous: number;
+}
+
+export interface CreateLogResponse {
+  data: ILog & { record: LogRecord | null };
 }
 
 interface UpdateLogPayload {
@@ -107,7 +129,7 @@ export const useGetTodayLogs = (
     "queryKey" | "queryFn"
   >,
 ) => {
-  return useQuery({
+  const query = useQuery({
     queryKey: [
       "todayLogs",
       params.activePlanId,
@@ -120,6 +142,74 @@ export const useGetTodayLogs = (
     select: (data) => data.data,
     ...options,
   });
+
+  // Logs still on their way to the server live in the mutation cache, which survives
+  // a refetch and a reload. Reading them from there keeps an exercise "done" the whole time.
+  const queued = useMutationState({
+    filters: {
+      mutationKey: CREATE_LOG_KEY,
+      predicate: (mutation) => mutation.state.status !== "error",
+    },
+    select: (mutation) => ({
+      variables: mutation.state.variables as CreateLogPayload | undefined,
+      isPending: mutation.state.status === "pending",
+      submittedAt: mutation.state.submittedAt,
+    }),
+  });
+
+  const startMs = params.startOfDay.getTime();
+  const endMs = params.endOfDay.getTime();
+
+  const data = useMemo(() => {
+    const saved = query.data;
+    const savedClientIds = new Set(saved?.map((log) => log.clientId));
+
+    const waiting = queued.flatMap(({ variables, isPending, submittedAt }) => {
+      if (
+        !variables ||
+        variables.planId !== params.activePlanId ||
+        variables.workoutId !== params.activeWorkoutId ||
+        submittedAt < startMs ||
+        submittedAt > endMs ||
+        // A finished save stays in the mutation cache for a while; once the refetch has it, it is no longer extra.
+        savedClientIds.has(variables.clientId)
+      ) {
+        return [];
+      }
+
+      const loggedAt = new Date(submittedAt).toISOString();
+      const queuedLog: ILog = {
+        id: variables.clientId,
+        clientId: variables.clientId,
+        userId: "",
+        sets: variables.sets,
+        rateOfPerceivedExertion: variables.rateOfPerceivedExertion,
+        notes: variables.notes,
+        createdAt: loggedAt,
+        updatedAt: loggedAt,
+        // Only the ids and the exercise name are known until the server answers.
+        exerciseId: {
+          id: variables.exerciseId,
+          name: variables.exerciseName ?? "Exercise",
+        } as IExercise,
+        workoutId: { id: variables.workoutId } as IWorkout,
+        planId: { id: variables.planId } as IPlan,
+        pendingSync: isPending,
+      };
+      return [queuedLog];
+    });
+
+    return waiting.length > 0 ? [...(saved ?? []), ...waiting] : saved;
+  }, [
+    query.data,
+    queued,
+    params.activePlanId,
+    params.activeWorkoutId,
+    startMs,
+    endMs,
+  ]);
+
+  return { ...query, data };
 };
 
 /**
@@ -191,8 +281,11 @@ export const getExerciseHistory = async (exerciseId: string) => {
 /**
  * Creates a new log entry.
  */
-const createLog = async (values: CreateLogPayload) => {
-  return api.post("/api/logs", values);
+export const createLog = async (values: CreateLogPayload) => {
+  return api.post<CreateLogResponse>(
+    "/api/logs",
+    omit(values, "exerciseName"),
+  );
 };
 
 /**
@@ -231,29 +324,13 @@ export const useUpdateLog = (
 };
 
 /**
- * Hook to create a log entry.
+ * Hook to queue a new log entry.
+ * The request, retries and cache refresh are registered once in `lib/offlineQueue`,
+ * so a log queued offline still saves after a reload, when this hook is long gone.
+ * Pass UI reactions to `mutate` itself.
  */
-export const useCreateLog = (
-  options?: Omit<
-    UseMutationOptions<unknown, Error, CreateLogPayload>,
-    "mutationFn" | "onSuccess"
-  > & {
-    onSuccess?: () => void;
-  },
-) => {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: createLog,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["todayLogs"] });
-      queryClient.invalidateQueries({ queryKey: ["latestLogs"] });
-      queryClient.invalidateQueries({ queryKey: ["recentLogs"] });
-
-      if (options?.onSuccess) {
-        options.onSuccess();
-      }
-    },
-    onError: options?.onError,
+export const useCreateLog = () => {
+  return useMutation<CreateLogResponse, Error, CreateLogPayload>({
+    mutationKey: CREATE_LOG_KEY,
   });
 };

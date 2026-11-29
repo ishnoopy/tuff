@@ -2,16 +2,18 @@
 
 import { useUser } from "@/app/providers";
 import { api } from "@/lib/api";
+import { clearOfflineCache } from "@/lib/offlineQueue";
 import { cn } from "@/lib/utils";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
-  CalendarIcon,
+  ClipboardListIcon,
   ChartBarIcon,
   ChevronUpIcon,
-  CompassIcon,
+  UsersIcon,
   DumbbellIcon,
   HomeIcon,
+  LibraryIcon,
   LogOutIcon,
   MessageCircleIcon,
   MoonIcon,
@@ -46,7 +48,6 @@ const logout = async () => {
 export default function BottomNav({ className }: { className?: string }) {
   const router = useRouter();
   const pathname = usePathname();
-  const queryClient = useQueryClient();
   const { user } = useUser();
   const { setTheme, resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
@@ -80,7 +81,8 @@ export default function BottomNav({ className }: { className?: string }) {
   const logoutMutation = useMutation({
     mutationFn: logout,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["user"] });
+      // Cached data and queued saves belong to the account that made them.
+      clearOfflineCache();
       localStorage.removeItem("logFormDrafts");
       localStorage.removeItem("activeWorkoutId");
       localStorage.removeItem("activeExerciseId");
@@ -89,7 +91,8 @@ export default function BottomNav({ className }: { className?: string }) {
     onError: (error) => {
       console.error("Failed to logout", error);
       // Still clear user state and redirect even if request fails
-      queryClient.invalidateQueries({ queryKey: ["user"] });
+      // Cached data and queued saves belong to the account that made them.
+      clearOfflineCache();
       router.push("/login");
     },
   });
@@ -100,7 +103,7 @@ export default function BottomNav({ className }: { className?: string }) {
 
   const navItems = [
     { href: "/dashboard", icon: HomeIcon, label: "Home" },
-    { href: "/feed", icon: CompassIcon, label: "Feed" },
+    { href: "/buddies", icon: UsersIcon, label: "Buddies" },
     {
       href: "/plans",
       icon: DumbbellIcon,
@@ -114,8 +117,9 @@ export default function BottomNav({ className }: { className?: string }) {
       isCenter: true,
       requiresPioneer: true,
     },
-    { href: "/log", icon: CalendarIcon, label: "Log" },
-  ];
+    { href: "/log", icon: ClipboardListIcon, label: "Log" },
+    // A tab the user cannot open is a dead slot, so it only appears once it works.
+  ].filter((item) => !item.requiresPioneer || user?.isPioneer);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -151,21 +155,26 @@ export default function BottomNav({ className }: { className?: string }) {
     };
   }, []);
 
+  // The exercise picker is a focused task with its own bottom action bar.
+  if (pathname.endsWith("/add")) return null;
+
   return (
     <motion.nav
+      aria-label="Main"
       initial={{ y: 100 }}
       animate={{ y: isVisible ? 0 : 80 }}
       transition={{ type: "spring", stiffness: 300, damping: 30 }}
       className={cn(
-        "fixed bottom-0 left-0 right-0 z-50 px-2 pb-2 sm:px-3 sm:pb-3",
+        "fixed bottom-0 left-0 right-0 z-50 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-3 sm:pb-[max(0.75rem,env(safe-area-inset-bottom))]",
         className,
       )}
       style={{ pointerEvents: isVisible ? "auto" : "none" }}
     >
       <div className="mx-auto max-w-2xl rounded-full border border-sidebar-border bg-sidebar p-2 shadow-lg">
-        <div className="flex justify-around items-center py-2 gap-1 px-1.5">
+        <div className="flex justify-around items-center gap-1 px-1">
           {navItems.map((item) => {
-            const isActive = pathname === item.href;
+            const isActive =
+              pathname === item.href || pathname.startsWith(`${item.href}/`);
             const showPulse = item.showPulse && !isActive;
             const isDisabled = item.requiresPioneer && !user?.isPioneer;
 
@@ -174,7 +183,7 @@ export default function BottomNav({ className }: { className?: string }) {
                 whileHover={{ scale: isDisabled ? 1 : 1.05 }}
                 whileTap={{ scale: isDisabled ? 1 : 0.95 }}
                 className={cn(
-                  "flex flex-col items-center justify-center gap-1 rounded-full py-1.5 px-2 transition-colors relative font-black",
+                  "flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-full py-1.5 px-2 transition-colors relative font-black",
                   isDisabled
                     ? "opacity-50 cursor-not-allowed text-sidebar-foreground/50"
                     : isActive
@@ -184,13 +193,13 @@ export default function BottomNav({ className }: { className?: string }) {
               >
                 {/* Icon with relative positioning to show badge */}
                 <div className="relative">
-                  <item.icon className="h-4 w-4 relative z-10" />
+                  <item.icon className="h-5 w-5 relative z-10" />
                   {showPulse && (
                     <span className="absolute -top-0.5 -right-0.5 z-20 size-2 bg-primary" />
                   )}
                 </div>
 
-                <span className="text-xs font-medium relative z-10 hidden sm:inline">
+                <span className="text-[10px] leading-none font-bold relative z-10 sm:text-xs">
                   {item.label}
                 </span>
 
@@ -231,7 +240,8 @@ export default function BottomNav({ className }: { className?: string }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className="flex-1 relative"
+                className="flex-1 relative rounded-full"
+                aria-current={isActive ? "page" : undefined}
                 onClick={triggerPressHapticFeedback}
               >
                 {navContent}
@@ -245,9 +255,10 @@ export default function BottomNav({ className }: { className?: string }) {
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 onClick={triggerPressHapticFeedback}
+                aria-label="Account menu"
                 className={cn(
-                  "flex flex-1 flex-col items-center justify-center gap-1 rounded-full py-2 px-3 transition-colors font-black",
-                  pathname === "/profile"
+                  "flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-1.5 px-2 transition-colors font-black",
+                  pathname.startsWith("/profile")
                     ? "bg-sidebar-primary text-sidebar-primary-foreground"
                     : "text-sidebar-foreground hover:text-sidebar-accent-foreground",
                 )}
@@ -257,8 +268,8 @@ export default function BottomNav({ className }: { className?: string }) {
                     <Image
                       src={user.avatar}
                       alt="Profile"
-                      width={30}
-                      height={30}
+                      width={22}
+                      height={22}
                       className="rounded-full object-cover"
                     />
                   ) : (
@@ -268,7 +279,7 @@ export default function BottomNav({ className }: { className?: string }) {
                     <ChevronUpIcon className="size-3 text-sidebar-primary-foreground" />
                   </span>
                 </div>
-                <span className="text-xs font-medium hidden sm:inline">
+                <span className="text-[10px] leading-none font-bold sm:text-xs">
                   Profile
                 </span>
               </motion.button>
@@ -281,6 +292,16 @@ export default function BottomNav({ className }: { className?: string }) {
                   onClick={triggerPressHapticFeedback}
                 >
                   <UserIcon className="mr-2 h-4 w-4" /> Profile
+                </Link>
+              </DropdownMenuItem>
+
+              <DropdownMenuItem asChild>
+                <Link
+                  href="/library"
+                  className="cursor-pointer rounded-lg"
+                  onClick={triggerPressHapticFeedback}
+                >
+                  <LibraryIcon className="mr-2 h-4 w-4" /> Library
                 </Link>
               </DropdownMenuItem>
 

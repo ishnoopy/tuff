@@ -31,7 +31,7 @@ import { formatPostTime } from "@/lib/utils";
 import { IUser } from "@/types";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Grid3x3, HeartIcon, Settings2, UserIcon } from "lucide-react";
+import { Grid3x3, HeartIcon, Pencil, Settings2, UserIcon } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
@@ -409,11 +409,17 @@ export default function ProfilePage() {
 
               <button
                 type="button"
-                className="absolute -right-1 -bottom-1 h-9 w-9 rounded-full border border-background bg-primary text-primary-foreground text-[11px] font-black cursor-pointer transition-transform hover:scale-105 active:scale-95"
+                aria-label="Change photo"
+                // after:-inset-1 grows the 36px badge to a 44px hit area
+                className="absolute -right-1 -bottom-1 flex h-9 w-9 items-center justify-center rounded-full border border-background bg-primary text-primary-foreground text-[11px] font-black cursor-pointer transition-transform hover:scale-105 active:scale-95 after:absolute after:-inset-1"
                 onClick={() => avatarFileInputRef.current?.click()}
                 disabled={uploadAvatarMutation.isPending}
               >
-                {uploadAvatarMutation.isPending ? "..." : "✎"}
+                {uploadAvatarMutation.isPending ? (
+                  "..."
+                ) : (
+                  <Pencil className="size-4" aria-hidden="true" />
+                )}
               </button>
               <input
                 ref={avatarFileInputRef}
@@ -466,6 +472,7 @@ export default function ProfilePage() {
                 <Button
                   variant="ghost"
                   size="icon"
+                  aria-label="Settings"
                   className="shrink-0"
                   onClick={() => setIsSettingsDialogOpen(true)}
                 >

@@ -19,8 +19,9 @@ export default async function RootLayout({
   children: React.ReactNode;
 }>) {
   const cookieStore = await cookies();
-  const token = cookieStore.get("access_token");
-  if (!token) {
+  // The access cookie lasts 15 minutes and the refresh cookie 30 days. With only the
+  // refresh cookie left the session is still good: the first API call renews it.
+  if (!cookieStore.has("access_token") && !cookieStore.has("refresh_token")) {
     redirect("/login");
   }
 

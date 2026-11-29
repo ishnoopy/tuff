@@ -257,6 +257,23 @@ h6,
   }
 }
 
+/* The gold ring is 1.2:1 on cream, so keyboard focus also gets an ink outline. Text fields keep the ring alone. */
+:where(a, button, summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"], [role="spinbutton"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 /* Hide scrollbar for horizontal scroll containers */
 .scrollbar-none {
   -ms-overflow-style: none;

@@ -137,3 +137,44 @@ export const useCreatePlan = ({
 
   return { mutate, isPending, error: error };
 };
+
+type PlansCache = { data: Array<{ id: string }> };
+
+/**
+ * Saves a new order for the plan list.
+ * Reorders the cached list first so the move shows instantly, and puts it back if the save fails.
+ */
+export const useReorderPlans = () => {
+  const queryClient = useQueryClient();
+
+  const { mutate, isPending } = useMutation({
+    mutationFn: (planIds: string[]) =>
+      api.patch<{ data: IPlan[] }>("/api/plans/order", { planIds }),
+    onMutate: async (planIds) => {
+      await queryClient.cancelQueries({ queryKey: ["plans"] });
+      const previous = queryClient.getQueryData<PlansCache>(["plans"]);
+
+      queryClient.setQueryData<PlansCache>(["plans"], (current) => {
+        if (!current) return current;
+        const byId = new Map(current.data.map((plan) => [plan.id, plan]));
+        return {
+          ...current,
+          data: planIds.flatMap((planId) => byId.get(planId) ?? []),
+        };
+      });
+
+      return { previous };
+    },
+    onError: (error: Error, _planIds, context) => {
+      queryClient.setQueryData(["plans"], context?.previous);
+      toast.error(
+        error instanceof Error ? error.message : "Couldn't save the new order",
+      );
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["plans"] });
+    },
+  });
+
+  return { mutate, isPending };
+};

@@ -87,6 +87,10 @@ export interface ILog {
   sets: ISetData[];
   rateOfPerceivedExertion?: number; // RPE: 6-10 (6=Easy, 7=Moderate, 8=Hard, 9=Very Hard, 10=Max)
   notes?: string;
+  /** Id the device gave this log when it was queued; absent on older logs. */
+  clientId?: string;
+  /** True while the log is saved on this device but has not reached the server. */
+  pendingSync?: boolean;
   createdAt: string;
   updatedAt: string;
   // Populated fields (from backend join)

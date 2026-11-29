@@ -1,13 +1,18 @@
+import _ from "lodash";
 import type { IExercise } from "../models/exercise.model.js";
 import * as exerciseRepository from "../repositories/exercise.repository.js";
 import { BadRequestError, NotFoundError } from "../utils/errors.js";
 
 export async function getAllExercisesService(
   userId: string,
-  options?: { page?: number; limit?: number; search?: string },
+  options?: { page?: number; limit?: number; search?: string; muscle?: string },
 ) {
   const baseQuery = {
     $or: [{ userId: userId }, { userId: { $exists: false } }],
+    // null also matches a missing field, so no operator has to pass sanitizeFilter.
+    archivedAt: null,
+    // Equality on an array field matches any element.
+    ...(options?.muscle ? { primaryMuscles: options.muscle } : {}),
   };
 
   const query =
@@ -15,7 +20,10 @@ export async function getAllExercisesService(
       ? {
         $and: [
           baseQuery,
-          { name: { $regex: options.search.trim(), $options: "i" } },
+          {
+            // Escaped so names like "3/4 Sit-Up (wide)" search literally.
+            name: { $regex: _.escapeRegExp(options.search.trim()), $options: "i" },
+          },
         ],
       }
       : baseQuery;
@@ -121,6 +129,10 @@ export async function updateExerciseService(
   return await exerciseRepository.updateExercise(id, payloadWithUserId);
 }
 
+// Removes a custom exercise from the user's library.
+// Rules: must exist, be user-owned (not built-in), and belong to this user.
+// Side effects: stamps `archivedAt`, which hides it from the library list.
+// Does NOT: delete the record; past logs and workouts that reference it keep its name.
 export async function deleteExerciseService(id: string, userId: string) {
   const existingExercise = await exerciseRepository.findById(id);
 
@@ -138,5 +150,7 @@ export async function deleteExerciseService(id: string, userId: string) {
     throw new BadRequestError("Unauthorized access to exercise");
   }
 
-  return await exerciseRepository.deleteExercise(id);
+  return await exerciseRepository.updateExercise(id, {
+    archivedAt: new Date(),
+  });
 }

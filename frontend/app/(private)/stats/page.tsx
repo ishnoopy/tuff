@@ -1,11 +1,13 @@
 "use client";
 
 import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
 import { LoadingState } from "@/components/LoadingState";
 import { PageHeader } from "@/components/PageHeader";
 import { Calendar } from "@/components/ui/calendar";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useGetStats } from "@/hooks/query/useStats";
+import { queryClient } from "@/lib/query-client";
 import { motion } from "framer-motion";
 import {
   AlertCircle,
@@ -100,17 +102,17 @@ export default function StatsPage() {
     return (
       <div className="min-h-screen pb-24">
         <div className="p-4 max-w-2xl mx-auto space-y-4">
-          <PageHeader title="Error" subtitle="Failed to load stats" />
-          <Card className="border-destructive/50 bg-destructive/10">
-            <CardContent className="p-6 flex items-start gap-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-destructive text-sm font-medium">
-                {error instanceof Error
-                  ? error.message
-                  : "Failed to load stats"}
-              </p>
-            </CardContent>
-          </Card>
+          <PageHeader title="Stats" subtitle="Progress at a glance" />
+          <ErrorState
+            icon={AlertCircle}
+            title="Couldn't load your stats"
+            description="Check your connection and try again."
+            action={{
+              label: "Try again",
+              onClick: () =>
+                queryClient.invalidateQueries({ queryKey: ["stats"] }),
+            }}
+          />
         </div>
       </div>
     );
@@ -182,18 +184,17 @@ export default function StatsPage() {
             </CardHeader>
             <CardContent className="flex justify-center">
               <Calendar
-                mode="multiple"
-                onSelect={() => {
-                  return;
-                }}
                 modifiers={{
                   workout: datesWithWorkouts.map(
                     (dateStr) => new Date(`${dateStr}T00:00:00`),
                   ),
                 }}
+                // No mode: react-day-picker renders plain cells instead of day buttons, so cells are styled directly.
+                classNames={{
+                  day: "flex aspect-square w-full min-w-(--cell-size) items-center justify-center text-sm select-none",
+                }}
                 modifiersClassNames={{
-                  workout: "[&>button]:opacity-100 [&>button]:bg-accent [&>button]:rounded-full",
-                  today: "[&>button]:bg-accent/15 [&>button]:text-accent [&>button]:rounded-full [&>button]:ring-1 [&>button]:ring-accent/25",
+                  workout: "bg-accent! text-foreground! rounded-full",
                 }}
                 className="rounded-(--radius) border-0"
               />
@@ -226,11 +227,9 @@ export default function StatsPage() {
                     Weekly pace
                   </p>
                   <p className="text-4xl font-black leading-none text-accent">
-                    {Math.round(
-                      totalLogs /
-                      Math.max(datesWithWorkouts.length / 7, 1) /
-                      10,
-                    ) * 10}
+                    {(
+                      totalLogs / Math.max(datesWithWorkouts.length / 7, 1)
+                    ).toFixed(1)}
                   </p>
                   <p className="text-xs font-medium text-muted-foreground">
                     Average workouts

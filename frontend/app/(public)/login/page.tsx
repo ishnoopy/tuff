@@ -11,8 +11,9 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { clearOfflineCache } from "@/lib/offlineQueue";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2 } from "lucide-react";
 import Link from "next/link";
@@ -54,11 +55,11 @@ export default function Login() {
     },
   });
 
-  const queryClient = useQueryClient();
   const loginMutation = useMutation({
     mutationFn: login,
     onSuccess: (response) => {
-      queryClient.invalidateQueries({ queryKey: ["user"] });
+      // Cached data and queued saves belong to the account that made them.
+      clearOfflineCache();
       router.push(response?.data?.profileCompleted ? "/dashboard" : "/onboarding");
     },
     onError: (error) => {
@@ -115,7 +116,7 @@ export default function Login() {
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: 0.1, duration: 0.3 }}
-            className="text-3xl sm:text-4xl font-bold tracking-tight text-foreground font-serif"
+            className="text-3xl sm:text-4xl font-black tracking-tight text-foreground font-serif"
           >
             Welcome back
           </motion.h1>
@@ -174,7 +175,7 @@ export default function Login() {
             <span className="w-full border-t border-border/50" />
           </div>
           <div className="relative flex justify-center text-xs uppercase">
-            <span className="bg-card px-3 text-muted-foreground text-xs">
+            <span className="bg-background px-3 text-muted-foreground text-xs">
               Or continue with email
             </span>
           </div>
@@ -185,7 +186,7 @@ export default function Login() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.2, duration: 0.3 }}
-          className="bg-card/60 backdrop-blur-sm border border-border p-6 sm:p-8 space-y-6 shadow-sm"
+          className="rounded-2xl bg-card/60 backdrop-blur-sm border border-border p-6 sm:p-8 space-y-6 shadow-sm"
         >
           <Form {...form}>
             <form
@@ -308,7 +309,7 @@ export default function Login() {
           Don&apos;t have an account?{" "}
           <Link
             href="/register"
-            className="text-primary hover:underline font-semibold transition-colors duration-200"
+            className="text-foreground underline decoration-primary decoration-2 underline-offset-4 font-semibold"
           >
             Create one
           </Link>

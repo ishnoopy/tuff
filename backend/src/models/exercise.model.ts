@@ -14,6 +14,8 @@ export interface IExercise {
   equipment: string;
   primaryMuscles: string[];
   secondaryMuscles: string[];
+  slug?: string;
+  archivedAt?: Date | null;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -27,6 +29,8 @@ export interface IExerciseModel {
   equipment: string;
   primary_muscles: string[];
   secondary_muscles: string[];
+  slug?: string;
+  archived_at?: Date | null;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -46,6 +50,10 @@ const ExerciseSchema = new mongoose.Schema(
     equipment: { type: String, required: true },
     primary_muscles: { type: [String], required: true, default: [] },
     secondary_muscles: { type: [String], required: true, default: [] },
+    // @bryllim/workout-guide slug; set only on built-in exercises synced from it.
+    slug: { type: String, required: false },
+    // Set on retired built-in exercises: hidden from the picker, still resolvable from old workouts and logs.
+    archived_at: { type: Date, required: false },
   },
   {
     timestamps: {

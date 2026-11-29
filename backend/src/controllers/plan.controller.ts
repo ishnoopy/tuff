@@ -16,6 +16,12 @@ const updatePlanSchema = z.object({
   workouts: z.array(z.string()).optional(),
 });
 
+const reorderPlansSchema = z.object({
+  planIds: z
+    .array(z.string().length(24, "Invalid plan ID"))
+    .min(1, "At least one plan ID is required"),
+});
+
 const idParamSchema = z.object({
   id: z.string().min(24).max(24),
 });
@@ -117,6 +123,29 @@ export async function deletePlan(c: Context) {
     {
       success: true,
       message: "Plan deleted successfully",
+    },
+    StatusCodes.OK,
+  );
+}
+
+export async function reorderPlans(c: Context) {
+  const body = await c.req.json();
+  const validation = await reorderPlansSchema.safeParseAsync(body);
+
+  if (!validation.success) {
+    throw new BadRequestError(validation.error);
+  }
+
+  const userId = c.get("user").id;
+  const plans = await planService.reorderPlansService(
+    validation.data.planIds,
+    userId,
+  );
+
+  return c.json(
+    {
+      success: true,
+      data: plans,
     },
     StatusCodes.OK,
   );

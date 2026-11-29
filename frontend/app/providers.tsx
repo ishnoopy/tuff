@@ -1,11 +1,11 @@
 "use client";
 
 import { api } from "@/lib/api";
+import { persistOptions, resumeQueuedSaves } from "@/lib/offlineQueue";
 import { queryClient } from "@/lib/query-client";
-import {
-  QueryClientProvider,
-  useQuery
-} from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
+import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
+import { MotionConfig } from "framer-motion";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useState } from "react";
@@ -122,7 +122,11 @@ export function useGeneral() {
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <QueryClientProvider client={queryClient}>
+    <PersistQueryClientProvider
+      client={queryClient}
+      persistOptions={persistOptions}
+      onSuccess={resumeQueuedSaves}
+    >
       <NextThemesProvider
         attribute="class"
         defaultTheme="system"
@@ -130,9 +134,11 @@ export default function Providers({ children }: { children: React.ReactNode }) {
         disableTransitionOnChange
       >
         <UserProvider>
-          <GeneralProvider>{children}</GeneralProvider>
+          <GeneralProvider>
+            <MotionConfig reducedMotion="user">{children}</MotionConfig>
+          </GeneralProvider>
         </UserProvider>
       </NextThemesProvider>
-    </QueryClientProvider>
+    </PersistQueryClientProvider>
   );
 }

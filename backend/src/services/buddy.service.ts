@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 import * as buddyRepository from "../repositories/buddy.repository.js";
 import * as buddyNudgeRepository from "../repositories/buddy-nudge.repository.js";
 import * as followRepository from "../repositories/follow.repository.js";
+import * as logRepository from "../repositories/log.repository.js";
+import * as workoutSessionRepository from "../repositories/workout-session.repository.js";
 import * as settingRepository from "../repositories/setting.repository.js";
 import * as userRepository from "../repositories/user.repository.js";
 import { BadRequestError, NotFoundError } from "../utils/errors.js";
@@ -413,4 +415,60 @@ export async function getBuddyEffectiveRestDays(
   );
 
   return { effectiveMaxRestDays };
+}
+
+const SESSION_TIMER_LOOKBACK_MS = 12 * 60 * 60 * 1000;
+
+// Summarises each active buddy's most recent session for the buddy board.
+// Rules: only partners of the caller's active buddy pairs are included.
+// Does NOT: expose sets, weights or notes; only the workout name, counts and timing.
+export async function getBuddyActivity(userId: string) {
+  const buddies = await buddyRepository.findActiveBuddiesByUserId(userId);
+
+  return await Promise.all(
+    buddies.map(async (buddy) => {
+      const aId = buddy.userAId.toString();
+      const partnerId = aId === userId ? buddy.userBId.toString() : aId;
+      const logs = await logRepository.findLatestSessionLogs(partnerId);
+
+      if (logs.length === 0) {
+        return { partnerId, lastSession: null };
+      }
+
+      const first = logs[0];
+      const last = logs[logs.length - 1];
+      // Populated by the repository, so the workout is an object here rather than an id.
+      const workout = first.workoutId as unknown as {
+        id: string;
+        title?: string;
+      } | null;
+
+      const timed = workout
+        ? await workoutSessionRepository.findLatestSince(
+            partnerId,
+            workout.id,
+            new Date(first.createdAt!.getTime() - SESSION_TIMER_LOOKBACK_MS),
+          )
+        : null;
+
+      return {
+        partnerId,
+        lastSession: {
+          workoutTitle: workout?.title ?? "Workout",
+          lastLoggedAt: last.createdAt,
+          exerciseCount: logs.length,
+          totalSets: logs.reduce((sum, log) => sum + log.sets.length, 0),
+          durationMinutes: timed
+            ? Math.max(
+                1,
+                Math.round(
+                  (timed.finishedAt.getTime() - timed.startedAt.getTime()) /
+                    60_000,
+                ),
+              )
+            : null,
+        },
+      };
+    }),
+  );
 }

@@ -15,10 +15,9 @@ export default async function PublicLayout({
 }) {
   // Check if user is already authenticated
   const cookieStore = await cookies();
-  const token = cookieStore.get("access_token");
 
-  // If authenticated, redirect to dashboard
-  if (token) {
+  // A refresh cookie alone still means a live session; the server clears it once it stops honouring it.
+  if (cookieStore.has("access_token") || cookieStore.has("refresh_token")) {
     redirect("/dashboard");
   }
 

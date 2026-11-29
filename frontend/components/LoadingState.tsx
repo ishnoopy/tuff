@@ -23,9 +23,11 @@ export function LoadingState({
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
+      role="status"
       className="flex flex-col items-center justify-center rounded-[32px] border border-border bg-card py-12 space-y-4"
     >
       <motion.div
+        aria-hidden="true"
         animate={{ rotate: 360 }}
         transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
       >
