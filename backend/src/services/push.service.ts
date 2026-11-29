@@ -1,4 +1,8 @@
-import { isPushConfigured, sendPush } from "../lib/web-push.js";
+import {
+  describePushError,
+  isPushConfigured,
+  sendPush,
+} from "../lib/web-push.js";
 import * as pushSubscriptionRepository from "../repositories/push-subscription.repository.js";
 import { logger } from "../utils/logger.js";
 
@@ -86,11 +90,55 @@ async function sendRestTimerPush(userId: string, exerciseName?: string) {
         }
       } catch (error) {
         // One dead device must not stop the others.
+        // Includes the push service's own status and reason, which the bare message leaves out.
         logger.error("Push to one device failed", {
           userId,
-          error: error instanceof Error ? error.message : String(error),
+          error: describePushError(error),
         });
       }
     }),
   );
+}
+
+/**
+ * Sends a push to every device of the user right now and reports what each push service answered.
+ * Exists so a lifter (or support) can tell "alerts are off" from "the push was rejected" without server access.
+ * Side effects: deletes subscriptions the push service reports as gone.
+ * Does NOT: touch the pending rest timer.
+ */
+export async function sendTestPushService(userId: string) {
+  if (!isPushConfigured) {
+    return { configured: false, devices: 0, sent: 0, errors: [] as string[] };
+  }
+
+  const subscriptions = await pushSubscriptionRepository.findByUserId(userId);
+  const errors: string[] = [];
+  let sent = 0;
+
+  await Promise.all(
+    subscriptions.map(async (subscription) => {
+      try {
+        const result = await sendPush(subscription, {
+          title: "Rest alerts are working",
+          body: "This is what you'll get when a rest timer ends.",
+          tag: "rest-timer-test",
+          url: "/utility",
+        });
+        if (result === "gone") {
+          await pushSubscriptionRepository.deleteByEndpoint(
+            subscription.endpoint,
+          );
+          errors.push("This device's subscription had expired. Try again.");
+        } else {
+          sent += 1;
+        }
+      } catch (error) {
+        const reason = describePushError(error);
+        logger.error("Test push failed", { userId, error: reason });
+        errors.push(reason);
+      }
+    }),
+  );
+
+  return { configured: true, devices: subscriptions.length, sent, errors };
 }

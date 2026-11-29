@@ -12,6 +12,9 @@ This guide walks you through deploying the application on an AWS EC2 instance us
 
 ## Step 0: Build & Push Docker Images
 
+> **You only need this for the first deploy or to publish by hand.** Once Step 6 is
+> set up, every push to `main` builds and pushes both images for you.
+
 > **Run these from the repository ROOT, not from inside `frontend/` or `backend/`.**
 > Both images build from the workspace root so they share the single root
 > `pnpm-lock.yaml`. The build context is the final `.`, and `-f` points at the
@@ -92,7 +95,7 @@ Without this, the backend will fail to connect to the database.
 
 ---
 
-## Step 4: Configure DNS
+## Step 3: Configure DNS
 
 In your domain provider (e.g. Namecheap), add an A record:
 
@@ -104,7 +107,7 @@ Wait for DNS to propagate before proceeding.
 
 ---
 
-## Step 5: Setup Application Files on the Server
+## Step 4: Setup Application Files on the Server
 
 ```bash
 mkdir -p ~/app/fit-check && cd ~/app/fit-check
@@ -115,7 +118,7 @@ Create the three required files:
 ```bash
 nano .env
 ```
-Copy `deployed/env.template` and fill in all values.
+Copy `deployed/env.template` and fill in all values. Every variable the compose file lists must have a value: the backend refuses to start on an empty one.
 
 ```bash
 nano docker-compose.yml
@@ -129,7 +132,7 @@ Copy the contents of `deployed/Caddyfile`.
 
 ---
 
-## Step 6: Deploy
+## Step 5: Deploy
 
 Before starting, confirm your domain is fully propagated — check with [dnschecker.org](https://dnschecker.org). Caddy requests an SSL certificate on first start and will fail if the domain doesn't resolve to your server yet.
 
@@ -146,7 +149,7 @@ docker compose logs -f caddy
 
 ---
 
-## Step 7: Automated Deployment with GitHub Actions
+## Step 6: Automated Deployment with GitHub Actions
 
 The workflow in `.github/workflows/ci.yml` runs on every push to `main` and on every pull request.
 

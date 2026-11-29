@@ -54,3 +54,15 @@ export async function sendPush(
     throw error;
   }
 }
+
+/**
+ * A short, secret-free reason for a failed push: the push service's status
+ * and its own explanation (Apple answers e.g. 403 BadJwtToken).
+ */
+export function describePushError(error: unknown): string {
+  if (error instanceof webPush.WebPushError) {
+    const detail = error.body.trim().slice(0, 160);
+    return `Push service answered ${error.statusCode}${detail ? `: ${detail}` : ""}`;
+  }
+  return error instanceof Error ? error.message : String(error);
+}

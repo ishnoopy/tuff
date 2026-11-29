@@ -20,6 +20,12 @@ export interface BuddyStreak {
   currentCount: number;
   longestCount: number;
   lastActiveDate: string | null;
+  /** Both bumped today, so today already counts. */
+  sharedToday?: boolean;
+  /** Days the pair can still skip before the streak is at risk; null without a live streak. */
+  restDaysLeft?: number | null;
+  /** The streak that ends unless both bump today; 0 when nothing is at stake. */
+  expiringCount?: number;
 }
 
 export interface BuddyNudgeStatus {
@@ -341,7 +347,8 @@ export function useEstablishBuddy(username?: string) {
               buddyId: response.data.id,
               streak: response.data.streak,
               nudgeStatus: {
-                iNudgedToday: true, // the act of establishing counts as a nudge
+                // The server records no bump on establishing, so claiming one here showed "Sent" until the next reload.
+                iNudgedToday: false,
                 theyNudgedToday: false,
                 today: new Date().toISOString(),
               },

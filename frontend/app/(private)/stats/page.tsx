@@ -2,97 +2,92 @@
 
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
-import { LoadingState } from "@/components/LoadingState";
 import { PageHeader } from "@/components/PageHeader";
 import { Calendar } from "@/components/ui/calendar";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useGetStats } from "@/hooks/query/useStats";
 import { queryClient } from "@/lib/query-client";
-import { motion } from "framer-motion";
-import {
-  AlertCircle,
-  CalendarIcon,
-  FlameIcon,
-  TargetIcon,
-  TrendingUpIcon,
-} from "lucide-react";
-import Image from "next/image";
+import { cn } from "@/lib/utils";
+import { addDays, format, isSameDay, startOfWeek, subWeeks } from "date-fns";
+import { AlertCircle, CalendarIcon, CheckIcon, FlameIcon } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { useMemo } from "react";
+
+const WEEKS_FOR_PACE = 4;
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dd className="font-mono text-2xl font-semibold leading-none tabular-nums text-foreground">
+        {value}
+      </dd>
+      <dt className="mt-1.5 text-xs font-medium text-muted-foreground">
+        {label}
+      </dt>
+    </div>
+  );
+}
+
+function Skeleton() {
+  return (
+    <div aria-hidden className="space-y-5">
+      <div className="h-44 animate-pulse rounded-3xl bg-muted motion-reduce:animate-none" />
+      <div className="h-80 animate-pulse rounded-3xl bg-muted/70 motion-reduce:animate-none" />
+    </div>
+  );
+}
 
 export default function StatsPage() {
   const router = useRouter();
-  const { data: statsData, isLoading, error } = useGetStats({ queryKey: ["stats"] });
+  const {
+    data: statsData,
+    isLoading,
+    error,
+  } = useGetStats({ queryKey: ["stats"] });
 
   const totalLogs = statsData?.totalLogs || 0;
   const exercisesThisWeek = statsData?.exercisesThisWeek || 0;
-  const datesWithWorkouts = statsData?.datesWithWorkouts || [];
-
   const streak = statsData?.streak || 0;
 
-  const stats = [
-    {
-      icon: FlameIcon,
-      value: streak,
-      label: "day streak",
-    },
-    {
-      icon: TargetIcon,
-      value: totalLogs,
-      label: "workouts logged",
-    },
-    {
-      icon: TrendingUpIcon,
-      value: exercisesThisWeek,
-      label: "this week",
-    },
-  ];
+  const { trainedDays, week, daysThisWeek, weeklyPace } = useMemo(() => {
+    // Parsed with a time so each key reads as a local day, not UTC midnight.
+    const days = (statsData?.datesWithWorkouts ?? []).map(
+      (dateKey) => new Date(`${dateKey}T00:00:00`),
+    );
+    const today = new Date();
+    const weekStart = startOfWeek(today, { weekStartsOn: 1 });
+    const thisWeek = Array.from({ length: 7 }, (_, index) => {
+      const date = addDays(weekStart, index);
+      return {
+        date,
+        trained: days.some((day) => isSameDay(day, date)),
+        isToday: isSameDay(date, today),
+        isFuture: date > today,
+      };
+    });
+    // The four full weeks before this one; the current week would drag the average down until Sunday.
+    const paceStart = subWeeks(weekStart, WEEKS_FOR_PACE);
+    const recentDays = days.filter(
+      (day) => day >= paceStart && day < weekStart,
+    ).length;
 
-  const container = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: {
-        staggerChildren: 0.1,
-      },
-    },
-  };
+    return {
+      trainedDays: days,
+      week: thisWeek,
+      daysThisWeek: thisWeek.filter((day) => day.trained).length,
+      weeklyPace: recentDays / WEEKS_FOR_PACE,
+    };
+  }, [statsData?.datesWithWorkouts]);
 
-  const item = {
-    hidden: { opacity: 0, y: 20 },
-    show: { opacity: 1, y: 0 },
-  };
+  const header = (
+    <PageHeader title="Stats" subtitle="How often you show up, and for how long." />
+  );
 
   if (isLoading) {
     return (
       <div className="min-h-screen pb-24">
-        <div className="p-4 max-w-2xl mx-auto space-y-4">
-          <PageHeader
-            title="Stats"
-            subtitle="Progress at a glance"
-          />
-          <LoadingState message="Loading your stats..." />
-        </div>
-      </div>
-    );
-  }
-
-  if (statsData && totalLogs === 0) {
-    return (
-      <div className="min-h-screen pb-24">
-        <div className="p-4 max-w-2xl mx-auto space-y-4">
-          <PageHeader
-            title="Stats"
-            subtitle="Progress at a glance"
-          />
-          <EmptyState
-            icon={CalendarIcon}
-            title="No workouts yet"
-            description="Log your first workout to light up the grid."
-            action={{
-              label: "Log a workout",
-              onClick: () => router.push("/log"),
-            }}
-          />
+        <div className="mx-auto max-w-2xl p-4">
+          {header}
+          <Skeleton />
         </div>
       </div>
     );
@@ -101,8 +96,8 @@ export default function StatsPage() {
   if (error) {
     return (
       <div className="min-h-screen pb-24">
-        <div className="p-4 max-w-2xl mx-auto space-y-4">
-          <PageHeader title="Stats" subtitle="Progress at a glance" />
+        <div className="mx-auto max-w-2xl p-4">
+          {header}
           <ErrorState
             icon={AlertCircle}
             title="Couldn't load your stats"
@@ -118,127 +113,149 @@ export default function StatsPage() {
     );
   }
 
+  if (totalLogs === 0) {
+    return (
+      <div className="min-h-screen pb-24">
+        <div className="mx-auto max-w-2xl p-4">
+          {header}
+          <EmptyState
+            icon={CalendarIcon}
+            title="Nothing to count yet"
+            description="Log one exercise and your first training day lands on the calendar."
+            action={{
+              label: "Log a workout",
+              onClick: () => router.push("/log"),
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen pb-24">
-      <div className="p-4 max-w-2xl mx-auto space-y-5">
-        <PageHeader
-          title="Stats"
-          subtitle="Progress at a glance"
-        />
+      <div className="mx-auto max-w-2xl p-4">
+        {header}
 
-        {/* Quick Stats */}
-        <motion.div
-          variants={container}
-          initial="hidden"
-          animate="show"
-          className="grid grid-cols-3 gap-3"
-        >
-          {stats.map((stat) => (
-            <motion.div key={stat.label} variants={item} className="h-full">
-              <Card className="h-full rounded-[28px] border-secondary bg-secondary py-0 text-secondary-foreground shadow-sm transition-transform duration-150 active:scale-[0.99]">
-                <CardContent className="flex h-full flex-col justify-between p-4 text-left">
-                  <div className="inline-flex items-center justify-start text-primary">
-                    {typeof stat.icon === "string" ? (
-                      <Image
-                        src={stat.icon}
-                        alt=""
-                        width={25}
-                        height={25}
-                        className="size-6 object-contain"
-                      />
-                    ) : (
-                      <stat.icon className="size-5" />
-                    )}
-                  </div>
-                  <div className="mt-4 space-y-2">
-                    <p className="text-4xl font-black leading-none text-primary">
-                      {stat.value}
-                    </p>
-                    <p className="text-xs font-extrabold leading-tight text-secondary-foreground">
-                      {stat.label}
-                    </p>
-                  </div>
-                </CardContent>
-              </Card>
-            </motion.div>
-          ))}
-        </motion.div>
-
-        {/* Calendar View */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-        >
-          <Card className="overflow-hidden border-border bg-card">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-3 text-xl">
-                <div className="flex size-10 items-center justify-center rounded-full border border-sidebar-border bg-secondary p-2 text-primary shadow-sm">
-                  <CalendarIcon className="size-5" />
-                </div>
-                Workout Calendar
-              </CardTitle>
+        <div className="space-y-5">
+          <section
+            aria-labelledby="this-week"
+            className="rounded-3xl border border-border bg-card p-5 shadow-sm"
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 id="this-week" className="text-xl font-black">
+                This week
+              </h2>
               <p className="text-sm font-medium text-muted-foreground">
-                Filled days are logged. Today stays soft until you train.
+                {daysThisWeek} {daysThisWeek === 1 ? "day" : "days"} ·{" "}
+                {exercisesThisWeek}{" "}
+                {exercisesThisWeek === 1 ? "exercise" : "exercises"}
               </p>
-            </CardHeader>
-            <CardContent className="flex justify-center">
+            </div>
+
+            <ol className="mt-4 grid grid-cols-7 gap-1.5">
+              {week.map((day) => (
+                <li
+                  key={day.date.toISOString()}
+                  className="flex flex-col items-center gap-1.5"
+                  aria-label={`${format(day.date, "EEEE")}: ${
+                    day.trained
+                      ? "trained"
+                      : day.isFuture
+                        ? "upcoming"
+                        : day.isToday
+                          ? "not trained yet"
+                          : "rest day"
+                  }`}
+                >
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "text-xs",
+                      day.isToday
+                        ? "font-black text-foreground"
+                        : "font-medium text-muted-foreground",
+                    )}
+                  >
+                    {format(day.date, "EEEEE")}
+                  </span>
+                  <span
+                    aria-hidden
+                    className={cn(
+                      "flex aspect-square w-full max-w-11 items-center justify-center rounded-full",
+                      day.trained
+                        ? "bg-chart-4 text-card"
+                        : day.isToday
+                          ? "border-2 border-foreground"
+                          : day.isFuture
+                            ? "border border-dashed border-border"
+                            : "bg-muted",
+                    )}
+                  >
+                    {/* The check carries "done" for anyone who cannot tell the green from the sand. */}
+                    {day.trained && <CheckIcon className="size-4" strokeWidth={3} />}
+                  </span>
+                </li>
+              ))}
+            </ol>
+
+            <dl className="mt-5 grid grid-cols-3 gap-3 border-t border-border pt-4">
+              <div>
+                <dd className="flex items-center gap-1.5 font-mono text-2xl font-semibold leading-none tabular-nums text-foreground">
+                  <FlameIcon
+                    className={cn(
+                      "size-5",
+                      streak > 0 ? "text-accent" : "text-muted-foreground",
+                    )}
+                    aria-hidden
+                  />
+                  {streak}
+                </dd>
+                <dt className="mt-1.5 text-xs font-medium text-muted-foreground">
+                  day streak
+                </dt>
+              </div>
+              <Stat
+                label={`days a week, last ${WEEKS_FOR_PACE} weeks`}
+                value={weeklyPace.toFixed(1)}
+              />
+              <Stat
+                label="exercises logged, all time"
+                value={totalLogs.toLocaleString("en-US")}
+              />
+            </dl>
+          </section>
+
+          <section
+            aria-labelledby="calendar"
+            className="rounded-3xl border border-border bg-card p-5 shadow-sm"
+          >
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 id="calendar" className="text-xl font-black">
+                Training days
+              </h2>
+              <p className="text-sm font-medium text-muted-foreground">
+                {trainedDays.length.toLocaleString("en-US")} so far
+              </p>
+            </div>
+            <div className="mt-2 flex justify-center">
               <Calendar
-                modifiers={{
-                  workout: datesWithWorkouts.map(
-                    (dateStr) => new Date(`${dateStr}T00:00:00`),
-                  ),
-                }}
+                modifiers={{ workout: trainedDays }}
                 // No mode: react-day-picker renders plain cells instead of day buttons, so cells are styled directly.
                 classNames={{
                   day: "flex aspect-square w-full min-w-(--cell-size) items-center justify-center text-sm select-none",
+                  // The default fills today with the accent color, which read as a warning beside the green days.
+                  today: "rounded-full ring-2 ring-inset ring-foreground font-black",
                 }}
                 modifiersClassNames={{
-                  workout: "bg-accent! text-foreground! rounded-full",
+                  // Bold as well as green, so a trained day does not rest on color alone.
+                  workout: "bg-chart-4/25! font-black text-foreground! rounded-full",
                 }}
                 className="rounded-(--radius) border-0"
               />
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        {/* Additional Stats Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.1 }}
-        >
-          <Card className="relative overflow-hidden border-border bg-card">
-            <CardContent className="p-5 relative">
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <p className="text-sm font-black text-foreground">
-                    Logged days
-                  </p>
-                  <p className="text-4xl font-black leading-none text-accent">
-                    {datesWithWorkouts.length}
-                  </p>
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Days with training
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <p className="text-sm font-black text-foreground">
-                    Weekly pace
-                  </p>
-                  <p className="text-4xl font-black leading-none text-accent">
-                    {(
-                      totalLogs / Math.max(datesWithWorkouts.length / 7, 1)
-                    ).toFixed(1)}
-                  </p>
-                  <p className="text-xs font-medium text-muted-foreground">
-                    Average workouts
-                  </p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
+            </div>
+          </section>
+        </div>
       </div>
     </div>
   );

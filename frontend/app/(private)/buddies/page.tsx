@@ -11,10 +11,11 @@ import {
   useMutuals,
   useNudgeBuddy,
   type BuddyLastSession,
+  type BuddyStreak,
   type MutualItem,
 } from "@/hooks/query/useBuddies";
 import { api } from "@/lib/api";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNowStrict, isToday } from "date-fns";
 import {
   AlertCircleIcon,
@@ -89,6 +90,31 @@ function LastSession({ session }: { session: BuddyLastSession | null }) {
     <p className="truncate text-sm font-medium text-muted-foreground">
       {session.workoutTitle} ·{" "}
       {formatDistanceToNowStrict(loggedAt, { addSuffix: true })}
+    </p>
+  );
+}
+
+/**
+ * Says what the shared streak needs today, if anything. Most days the answer is
+ * "nothing", and saying so is the point: nobody should open the app on a rest day just to check.
+ */
+function StreakNote({ streak }: { streak?: BuddyStreak }) {
+  if (!streak || streak.sharedToday) return null;
+
+  if (streak.expiringCount) {
+    return (
+      <p className="truncate text-sm font-black text-accent">
+        Both bump today to save your {streak.expiringCount}-day streak
+      </p>
+    );
+  }
+  if (streak.currentCount === 0 || streak.restDaysLeft == null) return null;
+
+  return (
+    <p className="truncate text-sm font-medium text-muted-foreground">
+      {streak.restDaysLeft > 0
+        ? `Streak holds ${streak.restDaysLeft} more rest ${streak.restDaysLeft === 1 ? "day" : "days"}`
+        : "Last rest day. Bump tomorrow to keep the streak"}
     </p>
   );
 }
@@ -240,19 +266,39 @@ export default function BuddiesPage() {
     refetch,
   } = useMutuals(user?.username);
   const { data: activity } = useBuddyActivity();
+  const queryClient = useQueryClient();
   const nudge = useNudgeBuddy(user?.username);
   const establish = useEstablishBuddy(user?.username);
 
   const buddies = mutuals?.filter((item) => item.isBuddy && item.buddyId) ?? [];
   const candidates = mutuals?.filter((item) => !item.isBuddy) ?? [];
 
+  const trainedToday = buddies.filter((item) => {
+    const session = activity?.get(item.user.id);
+    return session && isToday(new Date(session.lastLoggedAt));
+  }).length;
+  const waitingOnYou = buddies.filter(
+    (item) =>
+      item.nudgeStatus?.theyNudgedToday && !item.nudgeStatus?.iNudgedToday,
+  ).length;
+  // One line that answers "do I need to do anything here?" before the list does.
+  const summary =
+    buddies.length === 0
+      ? "See who trained, and give a push to who hasn't."
+      : waitingOnYou > 0
+        ? `${waitingOnYou} ${waitingOnYou === 1 ? "buddy is" : "buddies are"} waiting on a bump back.`
+        : trainedToday === buddies.length
+          ? buddies.length === 1
+            ? "Your buddy trained today."
+            : `All ${buddies.length} buddies trained today.`
+          : `${trainedToday} of ${buddies.length} trained today.`;
+
   return (
     <div className="min-h-screen pb-24">
       <div className="mx-auto max-w-2xl space-y-6 p-4">
         <PageHeader
           title="Buddies"
-          subtitle="See who trained, and give a push to who hasn't."
-          className="mb-0"
+          subtitle={summary}
         />
 
         {isLoading || !user ? (
@@ -269,7 +315,10 @@ export default function BuddiesPage() {
             {buddies.length > 0 ? (
               <ul className="divide-y divide-border rounded-3xl border border-border bg-card px-4 shadow-sm">
                 {buddies.map((item) => (
-                  <li key={item.buddyId} className="flex items-center gap-3 py-3">
+                  <li
+                    key={item.buddyId}
+                    className="flex min-h-[4.5rem] items-center gap-3 py-3"
+                  >
                     <Link
                       href={`/u/${item.user.username}`}
                       className="flex min-w-0 flex-1 items-center gap-3 rounded-xl outline-none focus-visible:ring-[3px] focus-visible:ring-ring/60"
@@ -291,6 +340,7 @@ export default function BuddiesPage() {
                         <LastSession
                           session={activity?.get(item.user.id) ?? null}
                         />
+                        <StreakNote streak={item.streak} />
                       </span>
                     </Link>
                     <FistBumpButton
@@ -343,7 +393,15 @@ export default function BuddiesPage() {
                           variant="outline"
                           className="shrink-0"
                           disabled={isAdding}
-                          onClick={() => establish.mutate(item.user.id)}
+                          onClick={() =>
+                            establish.mutate(item.user.id, {
+                              // The new buddy's last session was not fetched while they were only a follow.
+                              onSuccess: () =>
+                                queryClient.invalidateQueries({
+                                  queryKey: ["buddyActivity"],
+                                }),
+                            })
+                          }
                         >
                           {isAdding ? (
                             <Loader2Icon
