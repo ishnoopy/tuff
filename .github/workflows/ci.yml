@@ -161,10 +161,25 @@ jobs:
           username: ${{ secrets.EC2_USERNAME }}
           key: ${{ secrets.EC2_KEY }}
           script: |
+            # Without this a failed pull is ignored, the old containers keep running, and the job still passes.
+            set -e
             cd ~/app/fit-check
 
-            docker compose pull
+            # Only the app images change per deploy. Pulling every service let one
+            # unavailable third-party image abort the pull of ours.
+            docker compose pull frontend backend
             docker compose up -d --remove-orphans
+
+            # The health checks pass on the old version too, so confirm the containers run what was just pulled.
+            for service in frontend backend; do
+              running=$(docker inspect --format '{{.Image}}' "$service")
+              pulled=$(docker image inspect --format '{{.Id}}' "ishnoopy/fit-check-$service:latest")
+              if [ "$running" != "$pulled" ]; then
+                echo "$service is not running the image that was just pulled"
+                exit 1
+              fi
+            done
+
             docker image prune -f
 
       - name: Check backend API health
