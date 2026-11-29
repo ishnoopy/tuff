@@ -5,11 +5,14 @@ import postSessionMascot from "@/assets/hero-post-session.png";
 import { useMutuals } from "@/hooks/query/useBuddies";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import Image from "next/image";
+import { usePathname, useRouter } from "next/navigation";
 
 export function PendingNudgeMascot() {
   const { user } = useUser();
   const { data: mutuals } = useMutuals(user?.username);
   const shouldReduceMotion = useReducedMotion();
+  const router = useRouter();
+  const pathname = usePathname();
 
   // Get buddies who have nudged today but haven't been nudged back
   const pendingBuddies =
@@ -22,12 +25,15 @@ export function PendingNudgeMascot() {
 
   const message =
     pendingBuddies.length === 1
-      ? `Don't keep ${pendingBuddies[0].user.firstName || pendingBuddies[0].user.username} hangin'! Nudge back`
-      : "Don't keep your gym bros hangin'! Nudge back";
+      ? `Don't keep ${pendingBuddies[0].user.firstName || pendingBuddies[0].user.username} hangin'! Bump back`
+      : "Don't keep your gym bros hangin'! Bump back";
 
-  const handleBubbleClick = () => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
+  // The bump is answered on the buddy board, so that is where the bubble leads; on the board itself it would only be in the way.
+  const handleBubbleClick = () => router.push("/buddies");
+  // On the log screen it sat on top of the set rows; the Buddies tab carries a dot there instead.
+  if (pathname.startsWith("/buddies") || pathname.startsWith("/log")) {
+    return null;
+  }
 
   return (
     <AnimatePresence>

@@ -27,34 +27,40 @@ describe("getBuddyActivity", () => {
     ]);
   });
 
+  // Dates are ISO strings here because that is what the repositories return after their camelCase pass.
   it("summarises the partner's latest session without exposing sets", async () => {
     const workout = { id: "bbbbbbbbbbbbbbbbbbbbbbbb", title: "Push Day" };
     (logRepo.findLatestSessionLogs as unknown as Mock).mockResolvedValue([
       {
         workoutId: workout,
         sets: [set, set],
-        createdAt: new Date("2026-11-28T10:10:00Z"),
+        createdAt: "2026-11-28T10:10:00.000Z",
       },
       {
         workoutId: workout,
         sets: [set],
-        createdAt: new Date("2026-11-28T10:40:00Z"),
+        createdAt: "2026-11-28T10:40:00.000Z",
       },
     ]);
     (sessionRepo.findLatestSince as unknown as Mock).mockResolvedValue({
-      startedAt: new Date("2026-11-28T10:00:00Z"),
-      finishedAt: new Date("2026-11-28T10:52:00Z"),
+      startedAt: "2026-11-28T10:00:00.000Z",
+      finishedAt: "2026-11-28T10:52:00.000Z",
     });
 
     const activity = await getBuddyActivity(ME);
 
     expect(logRepo.findLatestSessionLogs).toHaveBeenCalledWith(PARTNER);
+    expect(sessionRepo.findLatestSince).toHaveBeenCalledWith(
+      PARTNER,
+      workout.id,
+      new Date("2026-11-27T22:10:00.000Z"),
+    );
     expect(activity).toEqual([
       {
         partnerId: PARTNER,
         lastSession: {
           workoutTitle: "Push Day",
-          lastLoggedAt: new Date("2026-11-28T10:40:00Z"),
+          lastLoggedAt: "2026-11-28T10:40:00.000Z",
           exerciseCount: 2,
           totalSets: 3,
           durationMinutes: 52,

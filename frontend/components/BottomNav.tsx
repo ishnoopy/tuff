@@ -1,6 +1,7 @@
 "use client";
 
 import { useUser } from "@/app/providers";
+import { useMutuals } from "@/hooks/query/useBuddies";
 import { api } from "@/lib/api";
 import { clearOfflineCache } from "@/lib/offlineQueue";
 import { cn } from "@/lib/utils";
@@ -78,6 +79,16 @@ export default function BottomNav({ className }: { className?: string }) {
 
   const hasNoPlans = !plansData?.data || plansData.data.length === 0;
 
+  // A buddy bumped today and is waiting on one back.
+  const { data: mutuals } = useMutuals(user?.username);
+  const hasPendingBump =
+    mutuals?.some(
+      (item) =>
+        item.isBuddy &&
+        item.nudgeStatus?.theyNudgedToday &&
+        !item.nudgeStatus?.iNudgedToday,
+    ) ?? false;
+
   const logoutMutation = useMutation({
     mutationFn: logout,
     onSuccess: () => {
@@ -103,7 +114,12 @@ export default function BottomNav({ className }: { className?: string }) {
 
   const navItems = [
     { href: "/dashboard", icon: HomeIcon, label: "Home" },
-    { href: "/buddies", icon: UsersIcon, label: "Buddies" },
+    {
+      href: "/buddies",
+      icon: UsersIcon,
+      label: "Buddies",
+      showPulse: hasPendingBump,
+    },
     {
       href: "/plans",
       icon: DumbbellIcon,
@@ -195,7 +211,7 @@ export default function BottomNav({ className }: { className?: string }) {
                 <div className="relative">
                   <item.icon className="h-5 w-5 relative z-10" />
                   {showPulse && (
-                    <span className="absolute -top-0.5 -right-0.5 z-20 size-2 bg-primary" />
+                    <span className="absolute -top-0.5 -right-1 z-20 size-2.5 rounded-full bg-primary ring-2 ring-sidebar" />
                   )}
                 </div>
 

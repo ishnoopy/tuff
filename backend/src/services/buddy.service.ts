@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import type { IBuddy } from "../models/buddy.model.js";
 import * as buddyRepository from "../repositories/buddy.repository.js";
 import * as buddyNudgeRepository from "../repositories/buddy-nudge.repository.js";
 import * as followRepository from "../repositories/follow.repository.js";
@@ -35,6 +36,9 @@ function calculateStreak(
   longestCount: number;
   lastActiveDate: Date | null;
   isActive: boolean;
+  /** The streak that ends unless both bump today; 0 when nothing is at stake. */
+  expiringCount: number;
+  daysSinceShared: number | null;
 } {
   if (sharedDates.length === 0) {
     return {
@@ -42,6 +46,8 @@ function calculateStreak(
       longestCount: 0,
       lastActiveDate: null,
       isActive: false,
+      expiringCount: 0,
+      daysSinceShared: null,
     };
   }
 
@@ -96,6 +102,10 @@ function calculateStreak(
     longestCount: longestStreak,
     lastActiveDate: mostRecent,
     isActive,
+    // The rest days ran out yesterday. A shared bump today still bridges the gap, so the count is not lost yet.
+    expiringCount:
+      daysSinceMostRecent === effectiveMaxRestDays + 1 ? streak : 0,
+    daysSinceShared: daysSinceMostRecent,
   };
 }
 
@@ -118,6 +128,41 @@ async function getEffectiveMaxRestDays(
  */
 function canonicalPair(userAId: string, userBId: string): [string, string] {
   return [userAId, userBId].sort() as [string, string];
+}
+
+/**
+ * The pair's streak as of today, worked out from their bumps instead of read from the stored copy.
+ * The stored copy is only written when someone bumps, so on its own it would freeze on rest days
+ * and never drop once the rest days ran out. Rest days follow the more generous of the two lifters' settings.
+ */
+async function getLiveStreak(buddy: IBuddy, today: Date = getUTCDate()) {
+  const buddyId = buddy.id as string;
+  const userAId = buddy.userAId.toString();
+  const userBId = buddy.userBId.toString();
+
+  const [aDates, bDates, restDays] = await Promise.all([
+    buddyNudgeRepository.findNudgeDatesByBuddyAndUser(buddyId, userAId),
+    buddyNudgeRepository.findNudgeDatesByBuddyAndUser(buddyId, userBId),
+    getEffectiveMaxRestDays(userAId, userBId),
+  ]);
+
+  const dayKey = (date: Date) => date.toISOString().slice(0, 10);
+  const aDays = new Set(aDates.map(dayKey));
+  // A streak day is one where both bumped.
+  const sharedDates = bDates.filter((date) => aDays.has(dayKey(date)));
+  const result = calculateStreak(sharedDates, restDays, today);
+
+  return {
+    currentCount: result.currentCount,
+    longestCount: Math.max(result.longestCount, buddy.streak.longestCount),
+    lastActiveDate: result.lastActiveDate,
+    sharedToday: result.daysSinceShared === 0,
+    /** Days the pair can still skip before the streak is at risk; null without a live streak. */
+    restDaysLeft: result.isActive
+      ? restDays - (result.daysSinceShared ?? 0)
+      : null,
+    expiringCount: result.expiringCount,
+  };
 }
 
 // ─── Public API ─────────────────────────────────────────────────────────
@@ -205,51 +250,16 @@ export async function sendNudge(buddyId: string, senderId: string) {
 
   const nudge = await buddyNudgeRepository.createNudge(buddyId, senderId, today);
 
-  // Recalculate streak
-  const otherUserId = buddyUserIds.find((id) => id !== senderId)!;
-  const effectiveMaxRestDays = await getEffectiveMaxRestDays(senderId, otherUserId);
+  const streak = await getLiveStreak(buddy, today);
 
-  // Get all nudges for this buddy
-  const allNudgeDates = await buddyNudgeRepository.findNudgeDatesByBuddy(buddyId);
-
-  // Find dates where BOTH users nudged
-  const senderDates = new Set<string>();
-  const otherDates = new Set<string>();
-
-  for (const date of allNudgeDates) {
-    const dateStr = date.toISOString().slice(0, 10);
-    // We need to group by date and check both senders
-  }
-
-  // More efficient: get nudge dates per user and find intersection
-  const [myDates, theirDates] = await Promise.all([
-    buddyNudgeRepository.findNudgeDatesByBuddyAndUser(buddyId, senderId),
-    buddyNudgeRepository.findNudgeDatesByBuddyAndUser(buddyId, otherUserId),
-  ]);
-
-  const myDateSet = new Set(myDates.map((d) => d.toISOString().slice(0, 10)));
-  const sharedDates = theirDates.filter((d) =>
-    myDateSet.has(d.toISOString().slice(0, 10)),
-  );
-
-  const streakResult = calculateStreak(
-    sharedDates,
-    effectiveMaxRestDays,
-    today,
-  );
-
+  // Stored so the longest streak survives even if old bumps are ever pruned.
   await buddyRepository.updateBuddyStreak(buddyId, {
-    currentCount: streakResult.currentCount,
-    longestCount: Math.max(streakResult.longestCount, buddy.streak.longestCount),
-    lastActiveDate: streakResult.lastActiveDate ?? today,
+    currentCount: streak.currentCount,
+    longestCount: streak.longestCount,
+    lastActiveDate: streak.lastActiveDate ?? today,
   });
 
-  const updatedBuddy = await buddyRepository.findBuddyById(buddyId);
-
-  return {
-    nudge,
-    streak: updatedBuddy?.streak ?? buddy.streak,
-  };
+  return { nudge, streak };
 }
 
 /**
@@ -280,7 +290,7 @@ export async function getNudgeStatus(buddyId: string, userId: string) {
     today,
     buddy: {
       id: buddy.id,
-      streak: buddy.streak,
+      streak: await getLiveStreak(buddy, today),
     },
   };
 }
@@ -304,8 +314,11 @@ export async function listBuddies(userId: string) {
   const partnerMap = new Map(
     partners.map((p) => [p.id as string, p]),
   );
+  const streaks = await Promise.all(
+    buddies.map((buddy) => getLiveStreak(buddy)),
+  );
 
-  return buddies.map((buddy) => {
+  return buddies.map((buddy, index) => {
     const aId = buddy.userAId.toString();
     const bId = buddy.userBId.toString();
     const partnerId = aId === userId ? bId : aId;
@@ -314,7 +327,7 @@ export async function listBuddies(userId: string) {
     return {
       id: buddy.id,
       establishedAt: buddy.establishedAt,
-      streak: buddy.streak,
+      streak: streaks[index],
       partner: partner
         ? {
             id: partner.id,
@@ -349,6 +362,7 @@ export async function getBuddyDetail(buddyId: string, userId: string) {
 
   return {
     ...buddy,
+    streak: await getLiveStreak(buddy),
     userA: userA
       ? {
           id: userA.id,
@@ -443,11 +457,13 @@ export async function getBuddyActivity(userId: string) {
         title?: string;
       } | null;
 
+      // Repositories return dates as ISO strings, whatever the model types say, so each is parsed before use.
+      const firstLoggedAt = new Date(first.createdAt as Date | string);
       const timed = workout
         ? await workoutSessionRepository.findLatestSince(
             partnerId,
             workout.id,
-            new Date(first.createdAt!.getTime() - SESSION_TIMER_LOOKBACK_MS),
+            new Date(firstLoggedAt.getTime() - SESSION_TIMER_LOOKBACK_MS),
           )
         : null;
 
@@ -462,7 +478,8 @@ export async function getBuddyActivity(userId: string) {
             ? Math.max(
                 1,
                 Math.round(
-                  (timed.finishedAt.getTime() - timed.startedAt.getTime()) /
+                  (new Date(timed.finishedAt).getTime() -
+                    new Date(timed.startedAt).getTime()) /
                     60_000,
                 ),
               )
