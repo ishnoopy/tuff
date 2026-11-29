@@ -41,6 +41,10 @@ const envSchema = z.object({
   MINIO_ENDPOINT: z.string().url().optional(),
   OPENAI_API_KEY: z.string().min(1, "OPENAI_API_KEY is required"),
   REDIS_URL: z.string().url().default("redis://localhost:6379"),
+  // Web Push (rest-timer alerts). Optional: without the key pair the app runs and simply sends no pushes.
+  FCM_VAPID_PUBLIC_KEY: z.string().min(1).optional(),
+  FCM_VAPID_PRIVATE_KEY: z.string().min(1).optional(),
+  VAPID_SUBJECT: z.string().min(1).optional(),
   POST_MEDIA_MAX_BYTES: z.coerce
     .number()
     .int()

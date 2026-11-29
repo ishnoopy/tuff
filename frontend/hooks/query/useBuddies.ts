@@ -83,102 +83,6 @@ interface EstablishBuddyResponse {
   };
 }
 
-// ─── Mock data for development ─────────────────────────────────────────
-
-const MOCK_MUTUALS: MutualItem[] = [
-  {
-    user: {
-      id: "mock-user-1",
-      username: "jennifer_sweat",
-      firstName: "Jennifer",
-      avatar: null,
-    },
-    isBuddy: true,
-    buddyId: "mock-buddy-1",
-    streak: { currentCount: 12, longestCount: 12, lastActiveDate: new Date().toISOString() },
-    nudgeStatus: {
-      iNudgedToday: true,
-      theyNudgedToday: true,
-      today: new Date().toISOString(),
-    },
-  },
-  {
-    user: {
-      id: "mock-user-2",
-      username: "marcus_lifts",
-      firstName: "Marcus",
-      avatar: null,
-    },
-    isBuddy: true,
-    buddyId: "mock-buddy-2",
-    streak: { currentCount: 7, longestCount: 14, lastActiveDate: new Date(Date.now() - 86400000).toISOString() },
-    nudgeStatus: {
-      iNudgedToday: false,
-      theyNudgedToday: true,
-      today: new Date().toISOString(),
-    },
-  },
-  {
-    user: {
-      id: "mock-user-3",
-      username: "priya_fit",
-      firstName: "Priya",
-      avatar: null,
-    },
-    isBuddy: true,
-    buddyId: "mock-buddy-3",
-    streak: { currentCount: 5, longestCount: 8, lastActiveDate: new Date().toISOString() },
-    nudgeStatus: {
-      iNudgedToday: true,
-      theyNudgedToday: false,
-      today: new Date().toISOString(),
-    },
-  },
-  {
-    user: {
-      id: "mock-user-4",
-      username: "alex_b",
-      firstName: "Alex",
-      avatar: null,
-    },
-    isBuddy: true,
-    buddyId: "mock-buddy-4",
-    streak: { currentCount: 3, longestCount: 6, lastActiveDate: new Date(Date.now() - 172800000).toISOString() },
-    nudgeStatus: {
-      iNudgedToday: false,
-      theyNudgedToday: false,
-      today: new Date().toISOString(),
-    },
-  },
-  {
-    user: {
-      id: "mock-user-5",
-      username: "samantha_runs",
-      firstName: "Samantha",
-      avatar: null,
-    },
-    isBuddy: false,
-  },
-  {
-    user: {
-      id: "mock-user-6",
-      username: "jordan_gym",
-      firstName: "Jordan",
-      avatar: null,
-    },
-    isBuddy: false,
-  },
-  {
-    user: {
-      id: "mock-user-7",
-      username: "taylor_fit",
-      firstName: "Taylor",
-      avatar: null,
-    },
-    isBuddy: false,
-  },
-];
-
 // ─── Cheer messages for first nudge of the day ─────────────────────────
 
 const CHEER_MESSAGES = [
@@ -228,14 +132,6 @@ export function useMutuals(username?: string) {
   return useQuery({
     queryKey: ["mutuals", username],
     queryFn: async (): Promise<MutualItem[]> => {
-      // Development mock data
-      if (
-        process.env.NODE_ENV === "development" &&
-        !localStorage.getItem("tuff_use_real_data")
-      ) {
-        await new Promise((r) => setTimeout(r, 400));
-        return MOCK_MUTUALS;
-      }
 
       if (!username) return [];
 
@@ -463,5 +359,32 @@ export function useEstablishBuddy(username?: string) {
         error instanceof Error ? error.message : "Failed to add gym buddy",
       );
     },
+  });
+}
+
+// ─── useBuddyActivity: each buddy's most recent session ────────────────
+
+export interface BuddyLastSession {
+  workoutTitle: string;
+  lastLoggedAt: string;
+  exerciseCount: number;
+  totalSets: number;
+  /** Null when the session was not timed. */
+  durationMinutes: number | null;
+}
+
+interface BuddyActivityResponse {
+  data: { partnerId: string; lastSession: BuddyLastSession | null }[];
+}
+
+/** Hook to fetch each buddy's latest session, keyed by the buddy's user id. */
+export function useBuddyActivity() {
+  return useQuery({
+    queryKey: ["buddyActivity"],
+    queryFn: () => api.get<BuddyActivityResponse>("/api/buddies/activity"),
+    select: (response) =>
+      new Map(
+        response.data.map((item) => [item.partnerId, item.lastSession]),
+      ),
   });
 }

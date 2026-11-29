@@ -2,55 +2,36 @@
 
 import BackButton from "@/components/BackButton";
 import { EmptyState } from "@/components/EmptyState";
-import { LoadingState } from "@/components/LoadingState";
+import { ErrorState } from "@/components/ErrorState";
 import { PageHeader } from "@/components/PageHeader";
-import {
-    Accordion,
-    AccordionContent,
-    AccordionItem,
-    AccordionTrigger,
-} from "@/components/ui/accordion";
+import { WorkoutSessions } from "@/components/WorkoutSessions";
 import { Button } from "@/components/ui/button";
-import { Calendar } from "@/components/ui/calendar";
 import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from "@/components/ui/card";
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from "@/components/ui/dialog";
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from "@/components/ui/select";
+import { useGetWorkoutSessions } from "@/hooks/query/useWorkoutSession";
 import { api } from "@/lib/api";
+import { groupLogsIntoSessions } from "@/lib/workoutSession";
 import { ILog } from "@/types";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { format, subDays } from "date-fns";
-import { motion } from "framer-motion";
+import { format } from "date-fns";
 import {
-    CalendarIcon,
-    ChevronLeftIcon,
-    ChevronRightIcon,
-    DumbbellIcon,
-    EditIcon,
-    Trash2Icon,
+  AlertCircleIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DumbbellIcon,
+  Loader2Icon,
+  PencilIcon,
+  Trash2Icon,
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import type { DateRange } from "react-day-picker";
 import { toast } from "sonner";
 
 interface PaginationInfo {
@@ -68,9 +49,12 @@ interface LogsResponse {
   pagination: PaginationInfo | null;
 }
 
-const fetchLogs = async (page: number = 1, limit: number = 10) => {
+// Pages are cut by log count, so a large page keeps most sessions whole.
+const PAGE_SIZE = 50;
+
+const fetchLogs = async (page: number) => {
   return api.get<LogsResponse>(
-    `/api/logs?page=${page}&limit=${limit}&sort_by=created_at&sort_order=desc`,
+    `/api/logs?page=${page}&limit=${PAGE_SIZE}&sort_by=created_at&sort_order=desc`,
   );
 };
 
@@ -78,74 +62,77 @@ const deleteLog = async (logId: string) => {
   return api.delete(`/api/logs/${logId}`);
 };
 
+function SkeletonRows() {
+  return (
+    <div
+      aria-hidden
+      className="divide-y divide-border rounded-3xl border border-border bg-card px-5"
+    >
+      {Array.from({ length: 6 }, (_, i) => (
+        <div key={i} className="space-y-2 py-4">
+          <div className="h-4 w-2/5 animate-pulse rounded bg-muted motion-reduce:animate-none" />
+          <div className="h-3 w-3/5 animate-pulse rounded bg-muted/70 motion-reduce:animate-none" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function LogsArchivePage() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [logToDelete, setLogToDelete] = useState<ILog | null>(null);
-  const [isDateRangeDialogOpen, setIsDateRangeDialogOpen] = useState(false);
-  const [dateRange, setDateRange] = useState<DateRange | undefined>({
-    from: subDays(new Date(), 9),
-    to: new Date(),
-  });
   const [page, setPage] = useState(() => {
-    const pageParam = searchParams.get("page");
-    return pageParam ? parseInt(pageParam, 10) : 1;
+    const pageParam = parseInt(searchParams.get("page") ?? "", 10);
+    return pageParam > 0 ? pageParam : 1;
   });
-  const [limit, setLimit] = useState(10);
 
   const {
     data: logsResponse,
     isLoading,
     error,
+    refetch,
   } = useQuery({
-    queryKey: ["logs", page, limit],
-    queryFn: () => fetchLogs(page, limit),
+    queryKey: ["logs", page, PAGE_SIZE],
+    queryFn: () => fetchLogs(page),
   });
 
-  const logs = useMemo(() => logsResponse?.data || [], [logsResponse]);
-  const pagination = logsResponse?.pagination || null;
+  const pagination = logsResponse?.pagination ?? null;
 
-  const groupedLogsByDate = useMemo(() => {
-    const grouped = new Map<string, ILog[]>();
+  const { data: savedSessions } = useGetWorkoutSessions();
 
-    logs.forEach((log) => {
-      const dateKey = format(new Date(log.createdAt), "yyyy-MM-dd");
-      if (!grouped.has(dateKey)) {
-        grouped.set(dateKey, []);
-      }
-      grouped.get(dateKey)?.push(log);
-    });
-
-    return Array.from(grouped.entries())
-      .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([date, logs]) => ({
-        date,
-        logs: [...logs].sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        ),
-      }));
-  }, [logs]);
+  const months = useMemo(() => {
+    const sessions = groupLogsIntoSessions(
+      logsResponse?.data ?? [],
+      savedSessions,
+    );
+    const byMonth = new Map<string, typeof sessions>();
+    for (const session of sessions) {
+      const month = session.date.slice(0, 7);
+      byMonth.set(month, [...(byMonth.get(month) ?? []), session]);
+    }
+    return Array.from(byMonth.entries()).map(([month, monthSessions]) => ({
+      month,
+      label: format(new Date(`${month}-01T00:00:00`), "MMMM yyyy"),
+      sessions: monthSessions,
+    }));
+  }, [logsResponse, savedSessions]);
 
   const deleteLogMutation = useMutation({
     mutationFn: deleteLog,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["logs"] });
-      toast.success("Log deleted successfully");
+      queryClient.invalidateQueries({ queryKey: ["recentLogs"] });
+      queryClient.invalidateQueries({ queryKey: ["exerciseHistory"] });
+      toast.success("Log deleted");
       setLogToDelete(null);
     },
     onError: (error: Error) => {
-      console.error("Failed to delete log", error);
-      toast.error("Failed to delete log. Please try again.");
+      console.error("Failed to delete log:", error.message);
+      toast.error("Couldn't delete that log. Try again.");
     },
   });
-
-  const handleDeleteLog = () => {
-    if (logToDelete) {
-      deleteLogMutation.mutate(logToDelete.id);
-    }
-  };
 
   const handlePageChange = (newPage: number) => {
     setPage(newPage);
@@ -153,365 +140,137 @@ export default function LogsArchivePage() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  if (isLoading) {
-    return <LoadingState />;
-  }
-
-  if (error) {
-    return (
-      <div className="min-h-screen bg-background pb-24">
-        <div className="p-6 max-w-6xl mx-auto">
-          <PageHeader
-            title="Logs Archive"
-            subtitle="View and manage your workout logs 📚"
-          />
-          <EmptyState
-            icon={DumbbellIcon}
-            title="Failed to load logs"
-            description="An error occurred while fetching your logs."
-          />
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-background pb-24">
-      <div className="p-6 max-w-2xl mx-auto space-y-8">
+    <div className="min-h-screen pb-24">
+      <div className="mx-auto max-w-2xl p-4">
         <BackButton href="/log" />
+        <PageHeader
+          title="Log archive"
+          subtitle="Every session you've logged. Open one to review, edit, or copy it."
+        />
 
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <PageHeader
-            title="Logs Archive"
-            subtitle="View and manage your workout logs 📚"
+        {isLoading ? (
+          <SkeletonRows />
+        ) : error ? (
+          <ErrorState
+            icon={AlertCircleIcon}
+            title="Couldn't load your logs"
+            description="Check your connection and try again."
+            action={{ label: "Try again", onClick: () => void refetch() }}
           />
-        </div>
-
-        {logs.length === 0 ? (
+        ) : months.length === 0 ? (
           <EmptyState
             icon={DumbbellIcon}
             title="No logs yet"
-            description="Start logging your workouts to see them here."
+            description="Each workout you log lands here as a session you can open, edit, and copy."
             action={{
-              label: "Log Workout",
-              onClick: () => {
-                router.push("/log");
-              },
+              label: "Log a workout",
+              onClick: () => router.push("/log"),
             }}
           />
         ) : (
-          <>
-            <div className="flex items-center justify-between gap-4 flex-wrap">
-              <div className="flex items-center gap-2">
-                <span className="text-sm text-muted-foreground">
-                  Items per page:
-                </span>
-                <Select
-                  value={limit.toString()}
-                  onValueChange={(value) => {
-                    setLimit(parseInt(value, 10));
-                    setPage(1);
-                    router.push("/logs/archive?page=1", { scroll: false });
-                  }}
-                >
-                  <SelectTrigger className="w-20">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="10">10</SelectItem>
-                    <SelectItem value="20">20</SelectItem>
-                    <SelectItem value="50">50</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {pagination && (
-                <div className="flex items-center gap-2">
-                  <span className="text-sm text-muted-foreground">
-                    Page {pagination.page} of {pagination.totalPages} (
-                    {pagination.total} total)
-                  </span>
+          <div className="space-y-6">
+            {months.map(({ month, label, sessions }) => (
+              <section key={month} aria-labelledby={`month-${month}`}>
+                <div className="mb-2 flex items-baseline justify-between gap-3 px-1">
+                  <h2 id={`month-${month}`} className="text-lg font-black">
+                    {label}
+                  </h2>
+                  <p className="text-sm font-medium text-muted-foreground">
+                    {sessions.length}{" "}
+                    {sessions.length === 1 ? "session" : "sessions"}
+                  </p>
                 </div>
-              )}
-            </div>
-
-            <Accordion type="multiple" className="space-y-4">
-              {groupedLogsByDate.map((group, groupIndex: number) => (
-                <motion.div
-                  key={group.date}
-                  initial={{ opacity: 0, y: 20 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: groupIndex * 0.05 }}
-                >
-                  <AccordionItem
-                    value={group.date}
-                    className="border border-border/50 rounded-lg bg-card/50 backdrop-blur-sm overflow-hidden"
-                  >
-                    <AccordionTrigger className="px-6 py-4 hover:no-underline hover:bg-muted/30 transition-colors">
-                      <div className="flex items-center gap-3 text-left w-full">
-                        <div className="p-2 bg-blue-500/10 rounded-lg">
-                          <CalendarIcon className="h-5 w-5 text-blue-500" />
-                        </div>
-                        <div className="flex-1">
-                          <h3 className="text-lg font-semibold">
-                            {format(new Date(group.date), "EEEE, MMMM d, yyyy")}
-                          </h3>
-                          <p className="text-sm text-muted-foreground">
-                            {group.logs.length} exercise
-                            {group.logs.length !== 1 ? "s" : ""} logged
-                          </p>
-                        </div>
+                <div className="rounded-3xl border border-border bg-card px-5 shadow-sm">
+                  <WorkoutSessions
+                    sessions={sessions}
+                    renderExerciseActions={(log) => (
+                      <div className="flex gap-2">
+                        <Button asChild variant="outline" className="flex-1">
+                          <Link href={`/logs/${log.id}/edit`}>
+                            <PencilIcon aria-hidden />
+                            Edit
+                          </Link>
+                        </Button>
+                        <Button
+                          variant="outline"
+                          className="flex-1 hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => setLogToDelete(log)}
+                        >
+                          <Trash2Icon aria-hidden />
+                          Delete
+                        </Button>
                       </div>
-                    </AccordionTrigger>
-                    <AccordionContent className="px-6 pb-4">
-                      <div className="space-y-4 pt-2">
-                        {group.logs.map((log: ILog) => (
-                          <Card
-                            key={log.id}
-                            className="bg-background/50 border-border/50"
-                          >
-                            <CardHeader className="pb-3">
-                              <div className="flex items-start justify-between gap-4">
-                                <div className="flex-1 space-y-1">
-                                  <CardTitle className="flex items-center gap-2 text-lg">
-                                    <div className="p-1.5 bg-blue-500/10 rounded-lg">
-                                      <DumbbellIcon className="h-4 w-4 text-blue-500" />
-                                    </div>
-                                    {log.exerciseId?.name || "Unknown Exercise"}
-                                  </CardTitle>
-                                  <CardDescription className="flex flex-wrap items-center gap-3 text-sm">
-                                    {log.rateOfPerceivedExertion && (
-                                      <span className="flex items-center gap-1">
-                                        RPE {log.rateOfPerceivedExertion}
-                                      </span>
-                                    )}
-                                  </CardDescription>
-                                </div>
-                                <div className="flex gap-2">
-                                  <Button
-                                    variant="outline"
-                                    size="icon"
-                                    className="h-9 w-9"
-                                    asChild
-                                  >
-                                    <Link href={`/logs/${log.id}/edit`}>
-                                      <EditIcon className="h-4 w-4" />
-                                    </Link>
-                                  </Button>
-                                  <Button
-                                    variant="outline"
-                                    size="icon"
-                                    className="h-9 w-9 hover:bg-destructive/10 hover:text-destructive hover:border-destructive/50"
-                                    onClick={() => setLogToDelete(log)}
-                                  >
-                                    <Trash2Icon className="h-4 w-4" />
-                                  </Button>
-                                </div>
-                              </div>
-                            </CardHeader>
-                            <CardContent className="space-y-3">
-                              <div className="space-y-2">
-                                <p className="text-sm font-medium text-muted-foreground">
-                                  Sets
-                                </p>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
-                                  {log.sets.map((set, idx: number) => (
-                                    <div
-                                      key={idx}
-                                      className="flex items-center gap-2 bg-muted/30 border border-border/50 rounded-lg p-2.5"
-                                    >
-                                      <div className="flex items-center justify-center w-7 h-7 rounded-full bg-linear-to-br from-blue-500/20 to-purple-500/20 text-foreground font-bold text-xs shrink-0 border border-border/30">
-                                        {set.setNumber}
-                                      </div>
-                                      <span className="text-sm font-medium">
-                                        {set.reps} × {set.weight}kg
-                                      </span>
-                                      {set.notes && (
-                                        <span className="text-xs text-muted-foreground truncate">
-                                          ({set.notes})
-                                        </span>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-
-                              {log.notes && (
-                                <div className="space-y-1 pt-2 border-t">
-                                  <p className="text-sm font-medium text-muted-foreground">
-                                    Notes
-                                  </p>
-                                  <p className="text-sm">{log.notes}</p>
-                                </div>
-                              )}
-
-                              <div className="flex flex-wrap gap-2 pt-2 text-xs text-muted-foreground">
-                                {log.workoutId?.title && (
-                                  <span className="px-2 py-1 bg-muted/50 rounded-md">
-                                    Workout: {log.workoutId.title}
-                                  </span>
-                                )}
-                                {log.planId?.title && (
-                                  <span className="px-2 py-1 bg-muted/50 rounded-md">
-                                    Plan: {log.planId?.title}
-                                  </span>
-                                )}
-                              </div>
-                            </CardContent>
-                          </Card>
-                        ))}
-                      </div>
-                    </AccordionContent>
-                  </AccordionItem>
-                </motion.div>
-              ))}
-            </Accordion>
+                    )}
+                  />
+                </div>
+              </section>
+            ))}
 
             {pagination && pagination.totalPages > 1 && (
-              <div className="flex items-center justify-center gap-2">
+              <nav
+                aria-label="Archive pages"
+                className="flex items-center justify-between gap-3"
+              >
                 <Button
                   variant="outline"
-                  size="sm"
                   onClick={() => handlePageChange(page - 1)}
                   disabled={!pagination.hasPrevPage}
                 >
-                  <ChevronLeftIcon className="h-4 w-4" />
-                  Previous
+                  <ChevronLeftIcon aria-hidden />
+                  Newer
                 </Button>
-
-                <div className="flex items-center gap-1">
-                  {Array.from(
-                    { length: pagination.totalPages },
-                    (_, i) => i + 1,
-                  )
-                    .filter((p) => {
-                      if (pagination.totalPages <= 7) return true;
-                      return (
-                        p === 1 ||
-                        p === pagination.totalPages ||
-                        (p >= page - 1 && p <= page + 1)
-                      );
-                    })
-                    .map((p, idx, arr) => {
-                      const showEllipsis = idx > 0 && arr[idx - 1] !== p - 1;
-                      return (
-                        <div key={p} className="flex items-center gap-1">
-                          {showEllipsis && (
-                            <span className="px-2 text-muted-foreground">
-                              ...
-                            </span>
-                          )}
-                          <Button
-                            variant={p === page ? "default" : "outline"}
-                            size="sm"
-                            className="w-10"
-                            onClick={() => handlePageChange(p)}
-                          >
-                            {p}
-                          </Button>
-                        </div>
-                      );
-                    })}
-                </div>
-
+                <p className="font-mono text-sm font-semibold tabular-nums text-muted-foreground">
+                  {pagination.page} / {pagination.totalPages}
+                </p>
                 <Button
                   variant="outline"
-                  size="sm"
                   onClick={() => handlePageChange(page + 1)}
                   disabled={!pagination.hasNextPage}
                 >
-                  Next
-                  <ChevronRightIcon className="h-4 w-4" />
+                  Older
+                  <ChevronRightIcon aria-hidden />
                 </Button>
-              </div>
+              </nav>
             )}
-          </>
+          </div>
         )}
       </div>
 
-      {/* Date Range Selection Dialog */}
       <Dialog
-        open={isDateRangeDialogOpen}
-        onOpenChange={setIsDateRangeDialogOpen}
+        open={!!logToDelete}
+        onOpenChange={(open) => !open && setLogToDelete(null)}
       >
-        <DialogContent className="w-full max-w-md sm:max-w-[425px] mx-auto">
-          <DialogHeader>
-            <DialogTitle>Select Date Range</DialogTitle>
-            <DialogDescription>
-              Choose the date range for your workout analysis
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-center py-4">
-            <Calendar
-              mode="range"
-              selected={dateRange}
-              onSelect={setDateRange}
-              numberOfMonths={1}
-              className="rounded-md border"
-            />
-          </div>
-          {dateRange?.from && dateRange?.to && (
-            <div className="text-sm text-muted-foreground px-4 pb-2">
-              Selected: {format(dateRange.from, "MMM d, yyyy")} -{" "}
-              {format(dateRange.to, "MMM d, yyyy")}
-            </div>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setIsDateRangeDialogOpen(false)}
-            >
-              Cancel
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Delete Confirmation Dialog */}
-      <Dialog open={!!logToDelete} onOpenChange={() => setLogToDelete(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete Log</DialogTitle>
+            <DialogTitle>
+              Delete {logToDelete?.exerciseId?.name ?? "this log"}?
+            </DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete this workout log? This action
-              cannot be undone.
+              {logToDelete &&
+                `${logToDelete.sets.length} ${logToDelete.sets.length === 1 ? "set" : "sets"} from ${format(new Date(logToDelete.createdAt), "MMMM d, yyyy")}. `}
+              This can&apos;t be undone.
             </DialogDescription>
           </DialogHeader>
-          {logToDelete && (
-            <div className="rounded-lg border border-border/50 p-4 space-y-2">
-              <p className="font-semibold">
-                {logToDelete.exerciseId?.name || "Unknown Exercise"}
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {format(new Date(logToDelete.createdAt), "MMMM d, yyyy")}
-              </p>
-              <p className="text-sm">
-                {logToDelete.sets.length} set
-                {logToDelete.sets.length !== 1 ? "s" : ""}
-              </p>
-            </div>
-          )}
           <DialogFooter>
             <Button
               variant="outline"
               onClick={() => setLogToDelete(null)}
               disabled={deleteLogMutation.isPending}
             >
-              Cancel
+              Keep it
             </Button>
             <Button
               variant="destructive"
-              onClick={handleDeleteLog}
+              onClick={() =>
+                logToDelete && deleteLogMutation.mutate(logToDelete.id)
+              }
               disabled={deleteLogMutation.isPending}
             >
-              {deleteLogMutation.isPending ? (
-                <>
-                  <div className="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin mr-2" />
-                  Deleting...
-                </>
-              ) : (
-                "Delete"
+              {deleteLogMutation.isPending && (
+                <Loader2Icon className="animate-spin" aria-hidden />
               )}
+              {deleteLogMutation.isPending ? "Deleting…" : "Delete log"}
             </Button>
           </DialogFooter>
         </DialogContent>

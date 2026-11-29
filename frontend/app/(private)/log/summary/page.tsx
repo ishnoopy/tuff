@@ -6,9 +6,11 @@ import {
   useGetSettings,
   useGetTodayLogs,
 } from "@/hooks/query/useLog";
+import { CopySessionButton } from "@/components/WorkoutSessions";
 import {
   formatDuration,
   getLastSession,
+  groupLogsIntoSessions,
   summarizeSession,
   type FinishedWorkoutSession,
 } from "@/lib/workoutSession";
@@ -141,6 +143,12 @@ export default function SessionSummaryPage() {
     return summarizeSession(logs, durationSeconds);
   }, [session, logs]);
 
+  // The summary's logs are one workout on one day, so they group into a single session.
+  const exportSession = useMemo(
+    () => (session ? groupLogsIntoSessions(logs, [session])[0] : undefined),
+    [session, logs],
+  );
+
   const proudLine = session
     ? PROUD_LINES[session.finishedAt % PROUD_LINES.length]
     : PROUD_LINES[0];
@@ -165,6 +173,8 @@ export default function SessionSummaryPage() {
   if (!stats) {
     return <div className="min-h-screen bg-background" />;
   }
+
+  const exercisesLeft = session?.exercisesLeft ?? 0;
 
   const fadeUp = (delay: number) => ({
     initial: reduceMotion ? { opacity: 0 } : { opacity: 0, y: 18 },
@@ -232,7 +242,9 @@ export default function SessionSummaryPage() {
           {...fadeUp(0.35)}
           className="mt-6 text-center text-[11px] font-black uppercase tracking-[0.18em] text-accent"
         >
-          Workout complete
+          {exercisesLeft > 0
+            ? `Session logged · ${exercisesLeft} ${exercisesLeft === 1 ? "exercise" : "exercises"} left`
+            : "Workout complete"}
         </motion.p>
         <motion.h1
           {...fadeUp(0.42)}
@@ -316,9 +328,15 @@ export default function SessionSummaryPage() {
             See you tomorrow
             <ArrowRight className="h-5 w-5" />
           </Button>
+          {exportSession && (
+            <CopySessionButton
+              session={exportSession}
+              className="mt-2 h-12 rounded-full"
+            />
+          )}
           <button
             onClick={() => router.push("/log")}
-            className="mt-3 w-full text-xs font-black text-muted-foreground transition-colors hover:text-foreground"
+            className="mt-1 h-11 w-full text-xs font-black text-muted-foreground transition-colors hover:text-foreground"
           >
             Back to log
           </button>

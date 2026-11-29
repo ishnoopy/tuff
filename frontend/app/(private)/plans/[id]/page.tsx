@@ -58,8 +58,8 @@ import {
   Trash2,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -83,7 +83,11 @@ export default function PlanDetailPage() {
   const router = useRouter();
 
   // Add/Edit Workout Dialog State
-  const [isAddWorkoutOpen, setIsAddWorkoutOpen] = useState(false);
+  // A freshly created plan links here with ?addWorkout=1; the dialog opens once, never on its own.
+  const searchParams = useSearchParams();
+  const [isAddWorkoutOpen, setIsAddWorkoutOpen] = useState(
+    () => searchParams.get("addWorkout") === "1",
+  );
   const [isEditWorkoutOpen, setIsEditWorkoutOpen] = useState(false);
   const [workoutToEdit, setWorkoutToEdit] = useState<IWorkout | null>(null);
 
@@ -120,17 +124,6 @@ export default function PlanDetailPage() {
     queryKey: ["plan", id],
   });
 
-  // Auto-open the workout dialog if the plan has no workouts (guided experience)
-  useEffect(() => {
-    if (planData && (!planData.workouts || planData.workouts.length === 0)) {
-      // Small delay for better UX - let the page render first
-      const timer = setTimeout(() => {
-        setIsAddWorkoutOpen(true);
-      }, 500);
-      return () => clearTimeout(timer);
-    }
-  }, [planData]);
-
   const { mutate: createWorkoutMutate, isPending: isCreateWorkoutPending } =
     useCreateWorkout({
       planId: id,
@@ -139,7 +132,7 @@ export default function PlanDetailPage() {
       onSuccess: (workout) => {
         setIsAddWorkoutOpen(false);
         addWorkoutForm.reset();
-        router.push(`/plans/${id}/workouts/${workout.id}?addExercise=1`);
+        router.push(`/plans/${id}/workouts/${workout.id}/add`);
       },
     });
 
@@ -350,19 +343,19 @@ export default function PlanDetailPage() {
                 >
                   <Card className="group relative overflow-hidden border-border bg-card transition-transform duration-150 active:scale-[0.99]">
                     {/* Dropdown Menu in Top-Right Corner */}
-                    <div className="absolute top-4 right-4 z-10">
+                    <div className="absolute top-2 right-2 z-10">
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
                             variant="ghost"
-                            size="icon"
-                            className="h-8 w-8 group-hover:opacity-100 transition-opacity"
+                            size="icon-lg"
+                            aria-label={`Actions for ${workout.title}`}
                             onClick={(e) => {
                               e.preventDefault();
                               e.stopPropagation();
                             }}
                           >
-                            <MoreVertical className="h-4 w-4" />
+                            <MoreVertical className="size-5" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
@@ -378,7 +371,8 @@ export default function PlanDetailPage() {
                           </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
-                            className="text-destructive focus:text-destructive cursor-pointer"
+                            variant="destructive"
+                            className="cursor-pointer"
                             onClick={(e) => {
                               e.stopPropagation();
                               openDeleteDialog("workout", workout);
@@ -405,7 +399,7 @@ export default function PlanDetailPage() {
                               {workout.description ? (
                                 workout.description
                               ) : (
-                                <span className="italic opacity-70">
+                                <span className="italic">
                                   No description yet
                                 </span>
                               )}

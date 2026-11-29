@@ -104,8 +104,3 @@ export async function updateExercise(id: string, exercise: Partial<IExercise>) {
   }).lean();
   return doc ? (toCamelCase(doc) as IExercise) : null;
 }
-
-export async function deleteExercise(id: string) {
-  const doc = await ExerciseModel.findByIdAndDelete(id).lean();
-  return doc ? (toCamelCase(doc) as IExercise) : null;
-}

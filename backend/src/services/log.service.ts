@@ -1,6 +1,6 @@
 import { formatInTimeZone } from "date-fns-tz";
 import type { SortOrder } from "mongoose";
-import type { ILog } from "../models/log.model.js";
+import type { ILog, ISetData } from "../models/log.model.js";
 import { applyReferralRewardOnFirstWorkout } from "./coach-access.service.js";
 import * as logRepository from "../repositories/log.repository.js";
 import { BadRequestError, NotFoundError } from "../utils/errors.js";
@@ -208,18 +208,77 @@ ${logsData
     pagination: null,
   };
 }
+type LogRecord = {
+  type: "weight" | "reps" | "volume";
+  value: number;
+  previous: number;
+};
+
+const sumVolume = (sets: ISetData[]) =>
+  sets.reduce((total, set) => total + set.reps * set.weight, 0);
+
+/**
+ * The personal record these sets beat, if any, against the lifter's earlier
+ * logs of the same exercise. Only the headline record is returned: top weight,
+ * then top reps for bodyweight lifts, then session volume.
+ */
+function findRecord(sets: ISetData[], previousLogs: ILog[]): LogRecord | null {
+  const previousSets = previousLogs.flatMap((log) => log.sets);
+  // A first-ever log has nothing to beat, so it is not a record.
+  if (previousSets.length === 0) return null;
+
+  const weight = Math.max(...sets.map((set) => set.weight));
+  const previousWeight = Math.max(...previousSets.map((set) => set.weight));
+  if (weight > previousWeight) {
+    return { type: "weight", value: weight, previous: previousWeight };
+  }
+
+  // Bodyweight lifts log 0 kg every time, so they progress in reps.
+  if (weight === 0 && previousWeight === 0) {
+    const reps = Math.max(...sets.map((set) => set.reps));
+    const previousReps = Math.max(...previousSets.map((set) => set.reps));
+    return reps > previousReps
+      ? { type: "reps", value: reps, previous: previousReps }
+      : null;
+  }
+
+  const volume = sumVolume(sets);
+  const previousVolume = Math.max(
+    ...previousLogs.map((log) => sumVolume(log.sets)),
+  );
+  return volume > previousVolume
+    ? { type: "volume", value: volume, previous: previousVolume }
+    : null;
+}
+
+// Saves an exercise log and reports whether it set a personal record.
+// Rules: a `clientId` already saved for this user returns that log instead of a second copy,
+// so the offline queue can retry a save whose response never arrived.
+// Side effects: creates the log; grants the referral reward on the user's first-ever log.
+// Does NOT: update streaks or sessions.
 export async function createLogService(
   payload: Omit<ILog, "userId">,
   userId: string,
 ) {
-  const existingLogsCount = await logRepository.countByQuery(userId, {});
+  if (payload.clientId) {
+    const alreadySaved = await logRepository.findOne({
+      userId,
+      clientId: payload.clientId,
+    });
+    if (alreadySaved) return { ...alreadySaved, record: null };
+  }
+
+  const [existingLogsCount, previousLogs] = await Promise.all([
+    logRepository.countByQuery(userId, {}),
+    logRepository.findByExercise(userId, payload.exerciseId as string),
+  ]);
   const createdLog = await logRepository.createLog({ ...payload, userId: userId });
 
   if (existingLogsCount === 0) {
     await applyReferralRewardOnFirstWorkout(userId);
   }
 
-  return createdLog;
+  return { ...createdLog, record: findRecord(payload.sets, previousLogs) };
 }
 
 export async function updateLogService(

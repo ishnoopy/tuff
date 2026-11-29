@@ -102,11 +102,15 @@ export function TimerPill() {
   return (
     <div
       ref={pillRef}
-      className="fixed z-50 animate-in slide-in-from-top-2 duration-300 select-none touch-none"
+      className="fixed z-50 animate-in slide-in-from-bottom-2 duration-300 select-none touch-none"
       style={
         position
           ? { left: position.x, top: position.y }
-          : { right: EDGE_GAP, top: EDGE_GAP }
+          : {
+              // Sit above the bottom nav so the log page's sticky session bar stays clear.
+              right: EDGE_GAP,
+              bottom: "calc(5.5rem + env(safe-area-inset-bottom))",
+            }
       }
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -115,7 +119,7 @@ export function TimerPill() {
     >
       <div
         className={cn(
-          "flex items-center gap-3 px-4 py-2.5 rounded-full border-2 shadow-lg",
+          "flex items-center gap-3 py-1 pl-4 pr-1.5 rounded-full border-2 shadow-lg",
           isTimerRunning
             ? "bg-sidebar border-sidebar-primary text-sidebar-foreground"
             : "bg-sidebar border-sidebar-border text-sidebar-foreground/70",
@@ -132,11 +136,11 @@ export function TimerPill() {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           {isTimerRunning ? (
             <button
               onClick={pauseRestTime}
-              className="h-7 w-7 shrink-0 hover:bg-sidebar-primary/20 rounded-full flex items-center justify-center cursor-pointer transition-colors text-sidebar-primary"
+              className="h-11 w-11 shrink-0 hover:bg-sidebar-primary/20 rounded-full flex items-center justify-center cursor-pointer transition-colors text-sidebar-primary"
               aria-label="Pause timer"
             >
               <Pause className="h-3.5 w-3.5" />
@@ -144,7 +148,7 @@ export function TimerPill() {
           ) : (
             <button
               onClick={resumeRestTime}
-              className="h-7 w-7 shrink-0 hover:bg-sidebar-primary/20 rounded-full flex items-center justify-center cursor-pointer transition-colors text-sidebar-primary"
+              className="h-11 w-11 shrink-0 hover:bg-sidebar-primary/20 rounded-full flex items-center justify-center cursor-pointer transition-colors text-sidebar-primary"
               aria-label="Resume timer"
             >
               <Play className="h-3.5 w-3.5" />
@@ -152,7 +156,7 @@ export function TimerPill() {
           )}
           <button
             onClick={stopRestTime}
-            className="h-7 w-7 shrink-0 hover:bg-destructive/15 rounded-full flex items-center justify-center cursor-pointer transition-colors text-destructive"
+            className="h-11 w-11 shrink-0 hover:bg-destructive/15 rounded-full flex items-center justify-center cursor-pointer transition-colors text-destructive"
             aria-label="Stop timer"
           >
             <Square className="h-3 w-3 fill-current" />

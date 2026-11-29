@@ -41,21 +41,29 @@ type ExercisesResponse = {
 
 type UseGetExercisesParams = {
   search?: string;
+  /** Primary muscle to filter by, e.g. "chest". Empty means all. */
+  muscle?: string;
   limit?: number;
   queryKey: string[];
 };
 
 export const useGetExercises = ({
   search = "",
+  muscle = "",
   limit = 20,
   queryKey,
 }: UseGetExercisesParams) => {
   return useInfiniteQuery({
-    queryKey: queryKey ?? ["exercises", search, limit],
-    queryFn: ({ pageParam = 1 }) =>
-      api.get<ExercisesResponse>(
-        `/api/exercises?search=${encodeURIComponent(search)}&page=${pageParam}&limit=${limit}`,
-      ),
+    queryKey: queryKey ?? ["exercises", search, muscle, limit],
+    queryFn: ({ pageParam = 1 }) => {
+      const params = new URLSearchParams({
+        search,
+        page: String(pageParam),
+        limit: String(limit),
+      });
+      if (muscle) params.set("muscle", muscle);
+      return api.get<ExercisesResponse>(`/api/exercises?${params}`);
+    },
     getNextPageParam: (lastPage) => {
       if (lastPage.pagination?.hasNextPage) {
         return lastPage.pagination.page + 1;
@@ -74,8 +82,9 @@ export const useCreateExercise = ({
   onError,
   queryKey,
 }: {
-  workoutId: string;
-  planId: string;
+  /** Omit to create the exercise in the library without touching a workout. */
+  workoutId?: string;
+  planId?: string;
   enableToast?: boolean;
   addToWorkout?: boolean;
   onSuccess?: () => void;
@@ -88,7 +97,8 @@ export const useCreateExercise = ({
       const exerciseResponse = await api.post<{ data: IExercise }>(
         "/api/exercises",
         {
-          workoutId: workoutId,
+          // The API rejects an empty id, so an unset workout is left out.
+          workoutId: workoutId || undefined,
           ...values,
         },
       );
@@ -161,84 +171,71 @@ export const useCreateExercise = ({
   return { mutate, isPending, error: error };
 };
 
-type AddExistingExerciseParams = {
-  exerciseId: string;
+type AddExistingExercisesParams = {
+  exerciseIds: string[];
   restTime: number;
-  isActive?: boolean;
 };
 
-export const useAddExistingExercise = ({
+/**
+ * Appends existing exercises to a workout, in the order given.
+ * Re-reads the workout first because the PATCH replaces the whole exercise list.
+ */
+export const useAddExistingExercises = ({
   workoutId,
-  enableToast = true,
   onSuccess,
-  onError,
   queryKey,
 }: {
   workoutId: string;
-  planId: string;
-  enableToast?: boolean;
   onSuccess?: () => void;
-  onError?: (error: Error) => void;
   queryKey: string[];
 }) => {
   const queryClient = useQueryClient();
   const { mutate, isPending, error } = useMutation({
-    mutationFn: async (params: AddExistingExerciseParams) => {
-      const workoutResponse = await api.get<{ data: IExercise }>(
+    mutationFn: async ({
+      exerciseIds,
+      restTime,
+    }: AddExistingExercisesParams) => {
+      const workoutResponse = await api.get<{ data: IWorkout }>(
         `/api/workouts/${workoutId}`,
       );
-      const workout = workoutResponse.data as unknown as {
-        title: string;
-        description?: string;
-        exercises: Array<{
-          exercise: { id: string } | string;
-          restTime: number;
-          isActive: boolean;
-        }>;
-      };
-
-      const updatedExercises = [
-        ...(workout.exercises || []).map((ex) => ({
-          exercise:
-            typeof ex.exercise === "string" ? ex.exercise : ex.exercise.id,
-          restTime: ex.restTime,
-          isActive: ex.isActive,
-        })),
-        {
-          exercise: params.exerciseId,
-          restTime: params.restTime,
-          isActive: params.isActive ?? true,
-        },
-      ];
+      const workout = workoutResponse.data;
+      const current = (workout.exercises || []).map((ex) => ({
+        exercise: ex.exercise.id,
+        restTime: ex.restTime,
+        isActive: ex.isActive,
+      }));
+      const alreadyIn = new Set(current.map((ex) => ex.exercise));
 
       return api.patch<{ data: IWorkout }>(`/api/workouts/${workoutId}`, {
         title: workout.title,
         description: workout.description,
-        exercises: updatedExercises,
+        exercises: [
+          ...current,
+          ...exerciseIds
+            .filter((exerciseId) => !alreadyIn.has(exerciseId))
+            .map((exercise) => ({ exercise, restTime, isActive: true })),
+        ],
       });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({
-        queryKey: queryKey ?? ["workout", workoutId],
-      });
-      if (enableToast) {
-        toast.success("Exercise added to workout");
-      }
+    onSuccess: (_data, { exerciseIds }) => {
+      queryClient.invalidateQueries({ queryKey });
+      toast.success(
+        exerciseIds.length === 1
+          ? "Exercise added to workout"
+          : `${exerciseIds.length} exercises added to workout`,
+      );
       onSuccess?.();
     },
     onError: (error) => {
-      if (enableToast) {
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : "Failed to add exercise to workout",
-        );
-      }
-      onError?.(error);
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Failed to add exercises to workout",
+      );
     },
   });
 
-  return { mutate, isPending, error: error };
+  return { mutate, isPending, error };
 };
 
 export const useUpdateExercise = ({

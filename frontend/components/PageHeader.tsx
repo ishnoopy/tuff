@@ -17,14 +17,14 @@ export function PageHeader({ title, subtitle, action, className }: PageHeaderPro
       initial={{ opacity: 0, y: -10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-      className={cn("flex items-start justify-between mb-6", className)}
+      className={cn("flex items-start justify-between gap-3 mb-6", className)}
     >
-      <div className="space-y-1">
+      <div className="min-w-0 space-y-1">
         <motion.h1
           initial={{ opacity: 0, x: -10 }}
           animate={{ opacity: 1, x: 0 }}
           transition={{ duration: 0.18, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
-          className="text-4xl font-black leading-none tracking-normal text-foreground font-serif"
+          className="text-4xl font-black leading-none tracking-normal text-foreground font-serif break-words text-balance"
         >
           {title}
         </motion.h1>
@@ -41,6 +41,7 @@ export function PageHeader({ title, subtitle, action, className }: PageHeaderPro
       </div>
       {action && (
         <motion.div
+          className="shrink-0"
           initial={{ opacity: 0, scale: 0.9 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.16, delay: 0.06 }}

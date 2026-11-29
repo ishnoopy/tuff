@@ -1,11 +1,15 @@
-import ExerciseImage from "@/components/ExerciseImage";
+import ExerciseImage, { exerciseImageUrl } from "@/components/ExerciseImage";
+import { Button } from "@/components/ui/button";
 import { DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn, getRpeEmoji, getRpeLabel } from "@/lib/utils";
 import { ILog } from "@/types";
 import { formatInTimeZone } from "date-fns-tz";
-import { ChevronDown, ChevronLeft, ChevronRight, InfoIcon, TrendingDown, TrendingUp, Trophy, X } from "lucide-react";
-import Image from "next/image";
+import { ChevronDown, InfoIcon, TrendingDown, TrendingUp, Trophy } from "lucide-react";
 import React, { useState } from "react";
+
+/** Percent change from `previous`, or null when there is no non-zero baseline (0kg lifts). */
+const percentChange = (latest: number, previous: number | undefined) =>
+  previous ? ((latest - previous) / previous) * 100 : null;
 
 interface ExerciseHistoryDialogProps {
   exerciseName: string;
@@ -13,6 +17,8 @@ interface ExerciseHistoryDialogProps {
   notes?: string;
   historyData?: ILog[];
   isLoading: boolean;
+  hasError?: boolean;
+  onRetry?: () => void;
   userTimezone: string;
   exerciseDescription?: string;
   exerciseImages?: string[];
@@ -25,15 +31,17 @@ export default function ExerciseHistoryDialog({
   notes,
   historyData,
   isLoading,
+  hasError = false,
+  onRetry,
   userTimezone,
   exerciseDescription,
   exerciseImages,
   exerciseUserId,
 }: ExerciseHistoryDialogProps) {
-  const [exerciseInfoExpanded, setExerciseInfoExpanded] = useState(false);
-  const [expandedImageIndex, setExpandedImageIndex] = useState<number | null>(
-    null,
-  );
+  const hasBuiltInImages =
+    !!exerciseImages && exerciseImages.length > 0 && !exerciseUserId;
+  const [exerciseInfoExpanded, setExerciseInfoExpanded] =
+    useState(hasBuiltInImages);
   const past3Logs = historyData?.slice(0, 3) || [];
 
   const progressionData = React.useMemo(() => {
@@ -78,15 +86,8 @@ export default function ExerciseHistoryDialog({
     const bestWeight = Math.max(...sessions.map((s) => s.maxWeight));
     const bestReps = Math.max(...sessions.map((s) => s.maxReps));
 
-    const volumeChange =
-      previous && latest
-        ? ((latest.volume - previous.volume) / previous.volume) * 100
-        : null;
-
-    const weightChange =
-      previous && latest
-        ? ((latest.maxWeight - previous.maxWeight) / previous.maxWeight) * 100
-        : null;
+    const volumeChange = percentChange(latest.volume, previous?.volume);
+    const weightChange = percentChange(latest.maxWeight, previous?.maxWeight);
 
     const isVolumePR = latest.volume === bestVolume && sessions.length > 1;
     const isWeightPR = latest.maxWeight === bestWeight && sessions.length > 1;
@@ -145,7 +146,7 @@ export default function ExerciseHistoryDialog({
               <div className="font-medium leading-tight">Rest: {restTime}s</div>
             )}
             {notes && (
-              <div className="text-muted-foreground/90 leading-snug">
+              <div className="text-sm text-muted-foreground leading-snug">
                 {notes}
               </div>
             )}
@@ -159,7 +160,8 @@ export default function ExerciseHistoryDialog({
               setExerciseInfoExpanded(!exerciseInfoExpanded);
               e.stopPropagation();
             }}
-            className="w-full flex items-center justify-between py-2 text-left hover:bg-muted/30 rounded px-2 -mx-2 transition-colors"
+            aria-expanded={exerciseInfoExpanded}
+            className="w-full flex min-h-11 items-center justify-between py-2 text-left hover:bg-muted/30 rounded px-2 -mx-2 transition-colors"
           >
             <span className="text-[10px] font-medium text-muted-foreground uppercase tracking-wide">
               Exercise Info
@@ -173,32 +175,27 @@ export default function ExerciseHistoryDialog({
           </button>
           {exerciseInfoExpanded && (
             <div className="pt-3 space-y-3">
-              {exerciseDescription ||
-                (exerciseImages &&
-                  exerciseImages.length > 0 &&
-                  !exerciseUserId) ? (
+              {exerciseDescription || hasBuiltInImages ? (
                 <>
                   {exerciseDescription && (
-                    <p className="text-xs text-muted-foreground/90 leading-relaxed">
+                    <p className="text-sm text-muted-foreground leading-relaxed">
                       {exerciseDescription}
                     </p>
                   )}
-                  {exerciseImages &&
-                    exerciseImages.length > 0 &&
-                    !exerciseUserId && (
-                      <div className="grid grid-cols-2 gap-2">
-                        {exerciseImages.map((image, imgIndex) => (
-                          <ExerciseImage
-                            key={imgIndex}
-                            src={`https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/${image}`}
-                            alt={`${exerciseName} - ${imgIndex + 1}`}
-                          />
-                        ))}
-                      </div>
-                    )}
+                  {hasBuiltInImages && (
+                    <div className="grid grid-cols-3 gap-2">
+                      {exerciseImages?.map((image, imgIndex) => (
+                        <ExerciseImage
+                          key={imgIndex}
+                          src={exerciseImageUrl(image)}
+                          alt={`${exerciseName} - ${imgIndex + 1}`}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </>
               ) : (
-                <p className="text-xs text-muted-foreground/60 italic">
+                <p className="text-sm text-muted-foreground italic">
                   No description added
                 </p>
               )}
@@ -209,6 +206,17 @@ export default function ExerciseHistoryDialog({
         {isLoading ? (
           <div className="text-center py-4 text-muted-foreground">
             Loading history...
+          </div>
+        ) : hasError ? (
+          <div className="space-y-2 py-4 text-center">
+            <p className="text-sm font-medium text-foreground">
+              Couldn&apos;t load history
+            </p>
+            {onRetry && (
+              <Button type="button" variant="outline" onClick={onRetry}>
+                Retry
+              </Button>
+            )}
           </div>
         ) : (
           <>
@@ -379,79 +387,14 @@ export default function ExerciseHistoryDialog({
               </div>
             )}
 
-            {!isLoading && past3Logs.length === 0 && (
-              <div className="text-center py-4 text-muted-foreground text-xs">
+            {past3Logs.length === 0 && (
+              <div className="text-center py-4 text-muted-foreground text-sm">
                 No history available for this exercise yet.
               </div>
             )}
           </>
         )}
       </div>
-
-      {/* Expanded Image Dialog */}
-      {expandedImageIndex !== null &&
-        exerciseImages &&
-        exerciseImages.length > 0 && (
-          <div
-            className="fixed inset-0 z-100 bg-background/95 flex items-center justify-center"
-            onClick={() => setExpandedImageIndex(null)}
-          >
-            <button
-              onClick={() => setExpandedImageIndex(null)}
-              className="absolute top-4 right-4 z-10 p-2 rounded-(--radius) bg-background border border-border hover:bg-muted transition-colors shadow-sm"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            {exerciseImages.length > 1 && (
-              <>
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setExpandedImageIndex(
-                      expandedImageIndex === 0
-                        ? exerciseImages.length - 1
-                        : expandedImageIndex - 1,
-                    );
-                  }}
-                  className="absolute left-4 z-10 p-2 rounded-(--radius) bg-background/70 border border-border hover:bg-muted transition-colors shadow-sm"
-                >
-                  <ChevronLeft className="h-6 w-6" />
-                </button>
-
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setExpandedImageIndex(
-                      (expandedImageIndex + 1) % exerciseImages.length,
-                    );
-                  }}
-                  className="absolute right-4 z-10 p-2 rounded-(--radius) bg-background/70 border border-border hover:bg-muted transition-colors shadow-sm"
-                >
-                  <ChevronRight className="h-6 w-6" />
-                </button>
-              </>
-            )}
-
-            <div
-              className="relative w-full max-w-2xl h-[80vh] mx-4"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <Image
-                src={`https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/${exerciseImages[expandedImageIndex]}`}
-                alt={`${exerciseName} - ${expandedImageIndex + 1}`}
-                fill
-                className="object-contain"
-              />
-            </div>
-
-            {exerciseImages.length > 1 && (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 text-sm text-muted-foreground bg-background border border-border px-3 py-1.5 rounded-(--radius) shadow-sm">
-                {expandedImageIndex + 1} / {exerciseImages.length}
-              </div>
-            )}
-          </div>
-        )}
     </DialogContent>
   );
 }

@@ -117,6 +117,10 @@ export default function EditLogPage() {
     },
   });
 
+  const onSubmitInvalid = () => {
+    toast.error("Every set needs at least 1 rep");
+  };
+
   function onSubmit(values: FormValues) {
     if (!values.sets || values.sets.length === 0) {
       toast.error("At least one set is required");
@@ -149,7 +153,7 @@ export default function EditLogPage() {
         <BackButton href="/logs/archive" />
         <PageHeader
           title="Edit Log"
-          subtitle={`Editing ${log.exerciseId?.name || "workout log"} ✏️`}
+          subtitle={`Editing ${log.exerciseId?.name || "workout log"}`}
         />
 
         <motion.div
@@ -160,8 +164,8 @@ export default function EditLogPage() {
           <Card className="bg-card/50 backdrop-blur-sm border-border/50">
             <CardHeader className="space-y-1">
               <CardTitle className="flex items-center gap-2 text-2xl">
-                <div className="p-2 bg-blue-500/10 rounded-lg">
-                  <DumbbellIcon className="h-5 w-5 text-blue-500" />
+                <div className="p-2 bg-secondary rounded-lg">
+                  <DumbbellIcon className="h-5 w-5 text-primary" />
                 </div>
                 {log.exerciseId?.name || "Unknown Exercise"}
               </CardTitle>
@@ -170,7 +174,7 @@ export default function EditLogPage() {
             <CardContent>
               <Form {...form}>
                 <form
-                  onSubmit={form.handleSubmit(onSubmit)}
+                  onSubmit={form.handleSubmit(onSubmit, onSubmitInvalid)}
                   className="space-y-6"
                 >
                   <FormField
@@ -192,13 +196,15 @@ export default function EditLogPage() {
                                   initial={{ opacity: 0, x: -20 }}
                                   animate={{ opacity: 1, x: 0 }}
                                   transition={{ delay: idx * 0.05 }}
-                                  className="flex gap-2 items-center bg-muted/30 border border-border/50 rounded-lg p-2.5 hover:bg-muted/50 transition-colors"
+                                  className="flex flex-wrap gap-2 items-center bg-muted/30 border border-border/50 rounded-lg p-2.5 hover:bg-muted/50 transition-colors"
                                 >
-                                  <div className="flex items-center justify-center w-8 h-8 rounded-full bg-linear-to-br from-blue-500/20 to-purple-500/20 text-foreground font-bold text-sm shrink-0 border border-border/30">
+                                  <div className="flex items-center justify-center w-8 h-8 rounded-full bg-muted text-foreground font-bold text-sm shrink-0">
                                     {idx + 1}
                                   </div>
                                   <Input
                                     type="number"
+                                    inputMode="numeric"
+                                    aria-label="Reps"
                                     placeholder="Reps"
                                     value={set.reps || ""}
                                     onChange={(e) => {
@@ -218,6 +224,8 @@ export default function EditLogPage() {
                                   <Input
                                     type="number"
                                     step="0.5"
+                                    inputMode="decimal"
+                                    aria-label="Weight (kg)"
                                     placeholder="kg"
                                     value={set.weight ?? ""}
                                     onChange={(e) => {
@@ -241,13 +249,15 @@ export default function EditLogPage() {
                                       };
                                       field.onChange(sets);
                                     }}
-                                    className="flex-1 min-w-0"
+                                    aria-label="Set notes"
+                                    className="order-last basis-full"
                                   />
                                   <Button
                                     type="button"
                                     variant="ghost"
                                     size="icon"
-                                    className="h-8 w-8 shrink-0"
+                                    aria-label={`Remove set ${idx + 1}`}
+                                    className="ml-auto size-11 shrink-0"
                                     onClick={() => {
                                       const sets = field.value?.slice() || [];
                                       sets.splice(idx, 1);
@@ -275,7 +285,7 @@ export default function EditLogPage() {
                                 field.onChange([
                                   ...currentSets,
                                   {
-                                    set_number: currentSets.length + 1,
+                                    setNumber: currentSets.length + 1,
                                     reps: 0,
                                     weight: 0,
                                     notes: "",

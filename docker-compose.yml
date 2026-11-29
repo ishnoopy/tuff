@@ -28,6 +28,8 @@ services:
       - MINIO_ENDPOINT=${MINIO_ENDPOINT}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - REDIS_URL=${REDIS_URL}
+      - FCM_VAPID_PUBLIC_KEY=${FCM_VAPID_PUBLIC_KEY}
+      - FCM_VAPID_PRIVATE_KEY=${FCM_VAPID_PRIVATE_KEY}
     volumes:
       - backend_logs:/app/logs
     expose:

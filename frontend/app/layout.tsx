@@ -24,7 +24,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,
-    statusBarStyle: "black-translucent",
+    statusBarStyle: "default",
     title: "TUFF",
   },
   formatDetection: {
@@ -46,7 +46,9 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#020617",
+  // sRGB of --background: oklch(0.955 0.022 83)
+  themeColor: "#f7efe0",
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

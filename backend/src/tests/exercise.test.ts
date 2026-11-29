@@ -123,6 +123,8 @@ describe("POST /api/workouts", () => {
             notes: "",
             restTime: 60,
             images: [],
+            mechanic: "compound",
+            equipment: "bodyweight",
           },
           {
             name: "Squats",
@@ -130,6 +132,8 @@ describe("POST /api/workouts", () => {
             notes: "",
             restTime: 60,
             images: [],
+            mechanic: "compound",
+            equipment: "bodyweight",
           },
         ],
       }),
@@ -208,7 +212,11 @@ describe("PUT /api/workouts/:id", () => {
           title: "Updated Morning Routine",
           description: "An updated quick morning workout",
           exercises: [
-            { exerciseId: "693681d70589536bab9e30bc", isActive: true },
+            {
+              exercise: "693681d70589536bab9e30bc",
+              restTime: 60,
+              isActive: true,
+            },
           ],
         }),
       },

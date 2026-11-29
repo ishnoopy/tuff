@@ -98,7 +98,7 @@ export default function RegisterPage() {
             initial={{ opacity: 0, scale: 0.9 }}
             animate={{ opacity: 1, scale: 1 }}
             transition={{ delay: 0.1 }}
-            className="text-4xl font-bold tracking-tight font-serif"
+            className="text-4xl font-black tracking-tight font-serif"
           >
             Start your journey
           </motion.h1>
@@ -121,7 +121,7 @@ export default function RegisterPage() {
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.3 }}
-          className="bg-card/60 backdrop-blur-sm border border-border shadow-sm p-8 space-y-8"
+          className="rounded-2xl bg-card/60 backdrop-blur-sm border border-border shadow-sm p-8 space-y-8"
         >
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-8">
@@ -241,7 +241,7 @@ export default function RegisterPage() {
           Already have an account?{" "}
           <Link
             href="/login"
-            className="text-primary hover:underline font-semibold"
+            className="text-foreground underline decoration-primary decoration-2 underline-offset-4 font-semibold"
           >
             Sign in
           </Link>

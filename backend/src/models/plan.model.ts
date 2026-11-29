@@ -6,6 +6,8 @@ export interface IPlan {
   title: string;
   description?: string;
   workouts: Array<mongoose.Schema.Types.ObjectId | string>; // e.g . Gym Workout Plan: Push Day, Pull Day, Leg Day, etc.
+  /** Position in the user's plan list; absent on plans never reordered. */
+  order?: number;
   createdAt?: Date;
   updatedAt?: Date;
 }
@@ -15,6 +17,7 @@ export interface IPlanModel {
   title: string;
   description?: string;
   workouts: Array<mongoose.Schema.Types.ObjectId | string>; // e.g . Gym Workout Plan: Push Day, Pull Day, Leg Day, etc.
+  order?: number;
   created_at?: Date;
   updated_at?: Date;
 }
@@ -33,6 +36,7 @@ const PlanSchema = new mongoose.Schema(
       ref: "Workout",
       required: true,
     },
+    order: { type: Number, required: false },
   },
   {
     timestamps: {

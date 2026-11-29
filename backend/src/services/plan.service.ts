@@ -32,7 +32,33 @@ export async function createPlanService(
   payload: Omit<IPlan, "userId">,
   userId: string,
 ) {
-  return await planRepository.createPlan({ ...payload, userId: userId });
+  // Appends after the existing plans so a new plan doesn't jump the user's order.
+  const existingPlans = await planRepository.findAll({ userId });
+  return await planRepository.createPlan({
+    ...payload,
+    userId: userId,
+    order: existingPlans.length,
+  });
+}
+
+// Saves the order of the user's plan list.
+// Rules: `planIds` must list every plan the user owns exactly once.
+// Side effects: rewrites `order` on each of those plans.
+// Does NOT: touch workouts or the active plan.
+export async function reorderPlansService(planIds: string[], userId: string) {
+  const plans = await planRepository.findAll({ userId });
+  const ownedIds = new Set(plans.map((plan) => String(plan.id)));
+
+  if (
+    planIds.length !== ownedIds.size ||
+    new Set(planIds).size !== planIds.length ||
+    planIds.some((planId) => !ownedIds.has(planId))
+  ) {
+    throw new BadRequestError("Plan IDs must list each of your plans once");
+  }
+
+  await planRepository.updateOrder(planIds);
+  return await planRepository.findAll({ userId });
 }
 
 export async function updatePlanService(

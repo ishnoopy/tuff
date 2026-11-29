@@ -25,6 +25,7 @@ const createLogSchema = z.object({
     .max(10, "RPE must be between 6 and 10")
     .optional(),
   notes: z.string().optional(),
+  clientId: z.string().uuid().optional(),
 });
 
 const updateLogSchema = z.object({

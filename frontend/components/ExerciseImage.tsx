@@ -4,6 +4,22 @@ import Image from "next/image";
 import { useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 
+/**
+ * Resolves a stored exercise image to a URL.
+ * Workout-guide images are stored as full URLs; retired free-exercise-db ones as relative paths.
+ */
+export const exerciseImageUrl = (image: string) =>
+  image.startsWith("http")
+    ? image
+    : `https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/${image}`;
+
+/**
+ * Darkens workout-guide frames, which ship as white line art on transparent.
+ * Always inverted: the `.dark` theme reuses the light cream tokens, so a `dark:` opt-out leaves white on cream.
+ */
+export const exerciseImageClass = (image: string) =>
+  image.includes("@bryllim/workout-guide") ? "invert" : "";
+
 export default function ExerciseImage({
   src,
   alt,
@@ -18,10 +34,10 @@ export default function ExerciseImage({
 
   if (error) {
     return (
-      <div className="flex items-center justify-center h-48 bg-muted/30 rounded-lg border border-border/40">
-        <div className="text-center space-y-2 p-4">
-          <ImageIcon className="h-8 w-8 text-muted-foreground/40 mx-auto" />
-          <p className="text-xs text-muted-foreground/60">Image unavailable</p>
+      <div className="flex aspect-square items-center justify-center bg-muted/30 rounded-lg border border-border/40">
+        <div className="text-center space-y-2 p-2">
+          <ImageIcon className="h-6 w-6 text-muted-foreground mx-auto" />
+          <p className="text-xs text-muted-foreground">Image unavailable</p>
         </div>
       </div>
     );
@@ -29,26 +45,26 @@ export default function ExerciseImage({
 
   return (
     <>
-      <div
-        className={cn(
-          "relative h-48 bg-muted/30 rounded-lg overflow-hidden border border-border/40 cursor-pointer",
-        )}
+      <button
+        type="button"
+        aria-label={`Enlarge ${alt}`}
+        className="relative block aspect-square w-full cursor-pointer overflow-hidden rounded-lg border border-border/40 bg-muted/30"
         onClick={() => setExpandedImageDialogOpen(true)}
       >
         {loading && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground/40" />
+            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
           </div>
         )}
         <Image
           src={src}
           alt={alt}
           fill
-          className="object-contain p-2"
+          className={cn("object-contain p-2", exerciseImageClass(src))}
           onError={() => setError(true)}
           onLoad={() => setLoading(false)}
         />
-      </div >
+      </button>
 
       {/* Expanded Image Dialog */}
       <Dialog
@@ -65,9 +81,24 @@ export default function ExerciseImage({
               src={src}
               alt={alt}
               fill
-              className="object-contain"
+              className={cn("object-contain", exerciseImageClass(src))}
             />
           </div>
+          {/* CC BY-SA 4.0 requires visible credit for workout-guide artwork. */}
+          {exerciseImageClass(src) && (
+            <p className="text-[10px] text-muted-foreground text-center">
+              Illustration:{" "}
+              <a
+                href="https://bryllim.com"
+                target="_blank"
+                rel="noreferrer"
+                className="underline"
+              >
+                Bryl Lim
+              </a>
+              , CC BY-SA 4.0
+            </p>
+          )}
         </DialogContent>
       </Dialog>
 

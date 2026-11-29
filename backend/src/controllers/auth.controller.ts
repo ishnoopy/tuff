@@ -165,6 +165,23 @@ export async function logout(c: Context) {
   );
 }
 
+/**
+ * Fails a refresh and drops both auth cookies. A refresh token the server will
+ * not honour is useless to keep, and leaving it makes the app treat a dead
+ * session as a live one.
+ */
+function rejectRefresh(c: Context): never {
+  for (const name of ["access_token", "refresh_token"]) {
+    deleteCookie(c, name, {
+      httpOnly: true,
+      secure: config.NODE_ENV === "production",
+      sameSite: "lax",
+      path: "/",
+    });
+  }
+  throw new UnauthorizedError("Unauthorized");
+}
+
 export async function refreshToken(c: Context) {
   const refreshToken = getCookie(c, "refresh_token");
   if (!refreshToken) {
@@ -181,21 +198,21 @@ export async function refreshToken(c: Context) {
     });
     decodedToken = payload;
   } catch (error) {
-    throw new UnauthorizedError("Unauthorized");
+    rejectRefresh(c);
   }
 
   if (!decodedToken.id) {
-    throw new UnauthorizedError("Unauthorized");
+    rejectRefresh(c);
   }
 
   const user = await UserRepository.findOne({ id: decodedToken.id as string });
 
   if (!user) {
-    throw new UnauthorizedError("Unauthorized");
+    rejectRefresh(c);
   }
 
   if (!user.refreshTokenHash) {
-    throw new UnauthorizedError("Unauthorized");
+    rejectRefresh(c);
   }
 
   const isRefreshTokenValid = await compare(
@@ -204,14 +221,14 @@ export async function refreshToken(c: Context) {
   );
 
   if (!isRefreshTokenValid) {
-    throw new UnauthorizedError("Unauthorized");
+    rejectRefresh(c);
   }
 
   if (
     user.refreshTokenExpiresAt &&
     new Date(user.refreshTokenExpiresAt) < new Date()
   ) {
-    throw new UnauthorizedError("Unauthorized");
+    rejectRefresh(c);
   }
 
   const token = await new jose.SignJWT({

@@ -3,6 +3,8 @@
 import { useGeneral } from "@/app/providers";
 import { AppGuide } from "@/components/AppGuide";
 import { EmptyState } from "@/components/EmptyState";
+import { ErrorState } from "@/components/ErrorState";
+import { LoadingState } from "@/components/LoadingState";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import {
@@ -24,6 +26,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import {
@@ -41,14 +44,17 @@ import {
   createPlanSchema,
   useCreatePlan,
   useDeletePlan,
+  useReorderPlans,
   useUpdatePlan,
 } from "@/hooks/query/usePlan";
 import { api } from "@/lib/api";
 import { IPlan } from "@/types";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { QueryFunction, useQuery } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
   Dumbbell,
   Edit,
@@ -89,6 +95,7 @@ export default function PlansPage() {
   const { activePlanId, setActivePlanId } = useGeneral();
   const router = useRouter();
   const searchParams = useSearchParams();
+  const reduceMotion = useReducedMotion();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [planToDelete, setPlanToDelete] = useState<Plan | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -148,7 +155,7 @@ export default function PlansPage() {
         );
         createPlanForm.reset();
         setCreateDialogOpen(false);
-        router.push(`/plans/${response.data.id}`);
+        router.push(`/plans/${response.data.id}?addWorkout=1`);
       },
     });
 
@@ -175,6 +182,16 @@ export default function PlansPage() {
       enableToast: true,
       queryKey: ["plans"],
     });
+
+  const { mutate: reorderPlans, isPending: isReordering } = useReorderPlans();
+
+  const handleMovePlan = (index: number, direction: -1 | 1) => {
+    const planIds = (plans?.data ?? []).map((plan) => plan.id);
+    const target = index + direction;
+    if (target < 0 || target >= planIds.length) return;
+    [planIds[index], planIds[target]] = [planIds[target], planIds[index]];
+    reorderPlans(planIds);
+  };
 
   const handleDeleteClick = (plan: Plan, e: React.MouseEvent) => {
     e.preventDefault();
@@ -218,10 +235,39 @@ export default function PlansPage() {
     return api.get("/api/plans");
   };
 
-  const { data: plans } = useQuery({
+  const {
+    data: plans,
+    isLoading,
+    error,
+    refetch,
+  } = useQuery({
     queryKey: ["plans"],
     queryFn: getPlans,
   });
+
+  // Without this the "create your first plan" screen flashes on every load and sticks on a failed request.
+  if (isLoading || error) {
+    return (
+      <div className="min-h-screen pb-24">
+        <div className="p-6 max-w-2xl mx-auto space-y-8">
+          <PageHeader title="Plans" />
+          {isLoading ? (
+            <LoadingState message="Loading plans..." />
+          ) : (
+            <ErrorState
+              title="Couldn't load your plans"
+              description={
+                error instanceof Error
+                  ? error.message
+                  : "Check your connection."
+              }
+              action={{ label: "Try again", onClick: () => refetch() }}
+            />
+          )}
+        </div>
+      </div>
+    );
+  }
 
   //* Empty Plans State
   if (!plans?.data || plans.data.length === 0) {
@@ -354,11 +400,16 @@ export default function PlansPage() {
           animate="show"
           className="grid grid-cols-1 gap-4 sm:grid-cols-2"
         >
-          {plans?.data?.map((plan: Plan) => {
+          {plans?.data?.map((plan: Plan, index: number) => {
             const isActive = activePlanId === plan.id;
 
             return (
-              <motion.div key={plan.id} variants={item}>
+              <motion.div
+                key={plan.id}
+                variants={item}
+                layout={!reduceMotion}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
                 <Card
                   className={`group relative overflow-hidden border-border bg-card transition-transform duration-150 active:scale-[0.99] h-full flex flex-col ${isActive
                       ? "border-secondary shadow-sm ring-2 ring-primary"
@@ -393,14 +444,38 @@ export default function PlansPage() {
                           <DropdownMenuTrigger asChild>
                             <Button
                               variant="ghost"
-                              size="icon"
-                              className="h-9 w-9"
+                              size="icon-lg"
+                              aria-label={`Actions for ${plan.title}`}
                               onClick={(e) => e.preventDefault()}
                             >
-                              <MoreVertical className="h-4 w-4" />
+                              <MoreVertical className="size-5" />
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
+                            {plans.data.length > 1 && (
+                              <>
+                                <DropdownMenuItem
+                                  className="cursor-pointer"
+                                  disabled={index === 0 || isReordering}
+                                  onClick={() => handleMovePlan(index, -1)}
+                                >
+                                  <ArrowUp className="h-4 w-4 mr-2" />
+                                  Move up
+                                </DropdownMenuItem>
+                                <DropdownMenuItem
+                                  className="cursor-pointer"
+                                  disabled={
+                                    index === plans.data.length - 1 ||
+                                    isReordering
+                                  }
+                                  onClick={() => handleMovePlan(index, 1)}
+                                >
+                                  <ArrowDown className="h-4 w-4 mr-2" />
+                                  Move down
+                                </DropdownMenuItem>
+                                <DropdownMenuSeparator />
+                              </>
+                            )}
                             <DropdownMenuItem
                               className="cursor-pointer"
                               onClick={(e) => handleEditClick(plan, e)}
@@ -409,7 +484,8 @@ export default function PlansPage() {
                               Edit Plan
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              className="text-destructive focus:text-destructive cursor-pointer"
+                              variant="destructive"
+                              className="cursor-pointer"
                               onClick={(e) => handleDeleteClick(plan, e)}
                             >
                               <Trash2 className="h-4 w-4 mr-2" />
@@ -424,7 +500,7 @@ export default function PlansPage() {
                   <CardContent className="flex-1 pb-4 relative">
                     <p className="text-sm font-medium leading-relaxed text-muted-foreground line-clamp-3">
                       {plan.description || (
-                        <span className="italic opacity-70">
+                        <span className="italic">
                           No description yet
                         </span>
                       )}

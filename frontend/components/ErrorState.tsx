@@ -38,14 +38,14 @@ export function ErrorState({
         </motion.div>
       )}
       <div className="space-y-2 max-w-md">
-        <motion.h3
+        <motion.h2
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ delay: 0.1 }}
           className="text-xl font-semibold text-foreground"
         >
           {title}
-        </motion.h3>
+        </motion.h2>
         <motion.p
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}

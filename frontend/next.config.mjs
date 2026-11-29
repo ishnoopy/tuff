@@ -1,5 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  allowedDevOrigins: ["192.168.1.3"],
   async rewrites() {
     return [
       {
@@ -49,6 +50,11 @@ const nextConfig = {
         protocol: "https",
         hostname: "raw.githubusercontent.com",
         pathname: "/yuhonas/free-exercise-db/main/exercises/**",
+      },
+      {
+        protocol: "https",
+        hostname: "cdn.jsdelivr.net",
+        pathname: "/npm/@bryllim/workout-guide@*/assets/**",
       },
     ],
   },

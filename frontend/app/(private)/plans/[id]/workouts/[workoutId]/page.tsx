@@ -3,19 +3,13 @@
 // Imports
 import BackButton from "@/components/BackButton";
 import { EmptyState } from "@/components/EmptyState";
-import ExerciseImage from "@/components/ExerciseImage";
+import { ErrorState } from "@/components/ErrorState";
+import { ExerciseForm } from "@/components/ExerciseForm";
+import ExerciseImage, { exerciseImageUrl } from "@/components/ExerciseImage";
 import { LoadingState } from "@/components/LoadingState";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Combobox,
-  ComboboxContent,
-  ComboboxEmpty,
-  ComboboxInput,
-  ComboboxItem,
-  ComboboxList,
-} from "@/components/ui/combobox";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -40,32 +34,28 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   exerciseFormSchema,
   ExerciseFormValues,
-  useAddExistingExercise,
   useCreateExercise,
   useDeleteExercise,
-  useGetExercises,
   useUpdateExercise,
 } from "@/hooks/query/useExercise";
-import { useGetWorkout, useUpdateWorkout } from "@/hooks/query/useWorkout";
+import {
+  useGetWorkout,
+  useReorderWorkoutExercises,
+  useUpdateWorkout,
+} from "@/hooks/query/useWorkout";
 import { IExercise } from "@/types";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
+  CircleSlash,
   Clock,
   Dumbbell,
   Edit2,
@@ -74,8 +64,9 @@ import {
   Plus,
   Trash2,
 } from "lucide-react";
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 
@@ -96,13 +87,10 @@ export default function WorkoutDetailPage() {
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
 
-  const [isAddDialogOpen, setIsAddDialogOpen] = useState(
-    () => searchParams.get("addExercise") === "1",
-  );
-  const [addMode, setAddMode] = useState<"existing" | "new">("existing");
-  const [selectedExerciseId, setSelectedExerciseId] = useState<string>("");
-  const [selectedExerciseRestTime, setSelectedExerciseRestTime] =
-    useState<number>(60);
+  const addHref = `/plans/${id}/workouts/${workoutId}/add`;
+  // The picker page links here with ?createExercise=<name> to open the create form.
+  const createParam = searchParams.get("createExercise");
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(createParam !== null);
   const [editingExercise, setEditingExercise] = useState<IExercise | null>(
     null,
   );
@@ -113,8 +101,6 @@ export default function WorkoutDetailPage() {
     exerciseId: string;
     currentRestTime: number;
   } | null>(null);
-  const [exerciseSearch, setExerciseSearch] = useState("");
-  const [debouncedExerciseSearch, setDebouncedExerciseSearch] = useState("");
   const [expandedDescriptions, setExpandedDescriptions] = useState<Set<string>>(
     new Set(),
   );
@@ -122,7 +108,7 @@ export default function WorkoutDetailPage() {
   const exerciseForm = useForm<ExerciseFormValues>({
     resolver: zodResolver(exerciseFormSchema),
     defaultValues: {
-      name: "",
+      name: createParam ?? "",
       description: "",
       notes: "",
       restTime: 60,
@@ -135,14 +121,6 @@ export default function WorkoutDetailPage() {
     },
   });
 
-  // Debounce exercise search
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedExerciseSearch(exerciseSearch.trim());
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [exerciseSearch]);
-
   const {
     data: workoutData,
     isLoading,
@@ -151,24 +129,6 @@ export default function WorkoutDetailPage() {
     id: workoutId,
     queryKey: ["workout", id, workoutId],
   });
-
-  const {
-    data: exercisesPages,
-    isLoading: isExercisesLoading,
-    error: exercisesError,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-  } = useGetExercises({
-    search: debouncedExerciseSearch,
-    limit: 20,
-    queryKey: ["exercises", debouncedExerciseSearch],
-  });
-
-  const exercises = useMemo(
-    () => exercisesPages?.pages.flatMap((page) => page.data) ?? [],
-    [exercisesPages],
-  );
 
   const { mutate: createMutation, isPending: isCreatePending } =
     useCreateExercise({
@@ -179,16 +139,6 @@ export default function WorkoutDetailPage() {
         closeDialogs();
       },
       addToWorkout: true,
-    });
-
-  const { mutate: addExistingMutation, isPending: isAddingExisting } =
-    useAddExistingExercise({
-      workoutId: workoutData?.id ?? "",
-      planId: id,
-      queryKey: ["workout", id, workoutId],
-      onSuccess: () => {
-        closeDialogs();
-      },
     });
 
   const { mutate: updateMutation, isPending: isUpdatePending } =
@@ -214,18 +164,28 @@ export default function WorkoutDetailPage() {
       enableToast: true,
     });
 
+  const { mutate: reorderMutation, isPending: isReordering } =
+    useReorderWorkoutExercises({
+      workoutId: workoutData?.id ?? "",
+      queryKey: ["workout", id, workoutId],
+      enableToast: false,
+    });
+
   // Handlers
-  const handleAddExercise = (values: ExerciseFormValues) => {
-    createMutation(values);
+  const handleMoveExercise = (index: number, direction: -1 | 1) => {
+    if (!workoutData) return;
+    const exerciseIds = workoutData.exercises.map((ex) => ex.exercise.id);
+    const target = index + direction;
+    if (target < 0 || target >= exerciseIds.length) return;
+    [exerciseIds[index], exerciseIds[target]] = [
+      exerciseIds[target],
+      exerciseIds[index],
+    ];
+    reorderMutation({ exerciseIds });
   };
 
-  const handleAddExistingExercise = () => {
-    if (!selectedExerciseId) return;
-    addExistingMutation({
-      exerciseId: selectedExerciseId,
-      restTime: selectedExerciseRestTime,
-      isActive: true,
-    });
+  const handleAddExercise = (values: ExerciseFormValues) => {
+    createMutation(values);
   };
 
   const handleEditExercise = (values: ExerciseFormValues) => {
@@ -359,7 +319,6 @@ export default function WorkoutDetailPage() {
 
   const openEditDialog = (exercise: IExercise) => {
     setEditingExercise(exercise);
-    setExerciseSearch("");
     exerciseForm.reset({
       name: exercise.name,
       description: exercise.description || "",
@@ -377,10 +336,6 @@ export default function WorkoutDetailPage() {
   const closeDialogs = () => {
     setIsAddDialogOpen(false);
     setEditingExercise(null);
-    setExerciseSearch("");
-    setAddMode("existing");
-    setSelectedExerciseId("");
-    setSelectedExerciseRestTime(60);
     // Explicitly reset to default values
     exerciseForm.reset({
       name: "",
@@ -394,37 +349,13 @@ export default function WorkoutDetailPage() {
       secondaryMuscles: [],
       active: true,
     });
-  };
-
-  const handleOpenAddExerciseDialog = () => {
-    // Ensure editing state is cleared first
-    setEditingExercise(null);
-    setExerciseSearch("");
-    setAddMode("existing");
-    setSelectedExerciseId("");
-    setSelectedExerciseRestTime(60);
-    // Explicitly reset to default values
-    exerciseForm.reset({
-      name: "",
-      description: "",
-      notes: "",
-      restTime: 60,
-      images: [],
-      mechanic: "",
-      equipment: "",
-      primaryMuscles: [],
-      secondaryMuscles: [],
-      active: true,
-    });
-    // Then open the dialog
-    setIsAddDialogOpen(true);
   };
 
   useEffect(() => {
-    if (!workoutData || searchParams.get("addExercise") !== "1") return;
+    if (!workoutData || createParam === null) return;
 
     router.replace(`/plans/${id}/workouts/${workoutId}`, { scroll: false });
-  }, [workoutData, searchParams, router, id, workoutId]);
+  }, [workoutData, createParam, router, id, workoutId]);
 
   // Loading State
   if (isLoading) {
@@ -445,22 +376,21 @@ export default function WorkoutDetailPage() {
       <div className="min-h-screen pb-24">
         <div className="p-4 max-w-2xl mx-auto">
           <BackButton href={`/plans/${id}`} />
-          <PageHeader title="Error" subtitle="Failed to load workout" />
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-          >
-            <Card className="border-destructive/50 bg-destructive/10">
-              <CardContent className="p-6 flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-                <p className="text-destructive">
-                  {error instanceof Error
-                    ? error.message
-                    : "Failed to load workout"}
-                </p>
-              </CardContent>
-            </Card>
-          </motion.div>
+          <PageHeader title="Workout" />
+          <ErrorState
+            icon={AlertCircle}
+            title="Couldn't load this workout"
+            description={
+              error instanceof Error ? error.message : "Check your connection."
+            }
+            action={{
+              label: "Try again",
+              onClick: () =>
+                queryClient.invalidateQueries({
+                  queryKey: ["workout", id, workoutId],
+                }),
+            }}
+          />
         </div>
       </div>
     );
@@ -492,60 +422,27 @@ export default function WorkoutDetailPage() {
 
         <PageHeader
           title={workoutData.title}
-          subtitle="Exercises and rest timing"
+          subtitle={workoutData.description || "Exercises and rest timing"}
           action={
-            <Button
-              size="lg"
-              onClick={handleOpenAddExerciseDialog}
-              className=" gap-2"
-            >
-              <Plus className="h-4 w-4" />
-              Add exercise
+            <Button asChild size="lg" className="gap-2">
+              <Link href={addHref}>
+                <Plus className="h-4 w-4" />
+                Add exercises
+              </Link>
             </Button>
           }
         />
 
-        {/* Workout Description */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          <Card className="overflow-hidden border-border bg-card">
-            <CardHeader className="relative">
-              <CardTitle className="flex items-center gap-3 text-2xl">
-                <div className="flex size-11 items-center justify-center rounded-full bg-secondary text-primary">
-                  <Dumbbell className="h-5 w-5" />
-                </div>
-                Workout Details
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="relative">
-              <p className="text-base font-medium text-muted-foreground">
-                {workoutData.description || (
-                  <span className="italic opacity-70">
-                    No description yet
-                  </span>
-                )}
-              </p>
-            </CardContent>
-          </Card>
-        </motion.div>
-
         {/* Exercises Section */}
         <div>
-          <div className="flex items-center justify-between mb-6">
-            <h3 className="text-3xl font-black flex items-center gap-3">
-              <span className="flex size-10 items-center justify-center rounded-full bg-secondary text-primary">
-                <Dumbbell className="h-5 w-5" />
+          <h2 className="mb-3 text-xl font-black">
+            Exercises
+            {workoutData.exercises && workoutData.exercises.length > 0 && (
+              <span className="ml-2 font-mono text-base font-semibold text-muted-foreground">
+                {workoutData.exercises.length}
               </span>
-              Exercises
-              {workoutData.exercises && workoutData.exercises.length > 0 && (
-                <span className="text-lg font-black text-muted-foreground">
-                  ({workoutData.exercises.length})
-                </span>
-              )}
-            </h3>
-          </div>
+            )}
+          </h2>
 
           {workoutData.exercises && workoutData.exercises.length > 0 ? (
             <motion.div
@@ -557,33 +454,33 @@ export default function WorkoutDetailPage() {
               {workoutData.exercises.map((exercise, index) => (
                 <Card
                   key={exercise.exercise.id}
-                  className="group relative overflow-hidden border-border bg-card transition-transform duration-150 active:scale-[0.99]"
+                  className={`relative overflow-hidden border-border bg-card py-0 ${
+                    exercise.isActive ? "" : "opacity-70"
+                  }`}
                 >
-                  {/*Active Indicator */}
-                  {exercise.isActive && (
-                    <div className="absolute top-3 right-3 pointer-events-none z-10">
-                      <div className="flex items-center gap-1.5 rounded-full border border-chart-4/20 bg-chart-4/15 px-2 py-0.5">
-                        <span className="text-[10px] font-black uppercase tracking-wider text-chart-4">
-                          Active
-                        </span>
-                      </div>
-                    </div>
-                  )}
                   <CardContent className="p-5">
                     <div className="flex items-start gap-4">
                       <div className="flex items-center justify-center w-9 h-9 rounded-full bg-secondary text-primary text-sm font-black shrink-0">
                         {index + 1}
                       </div>
                       <div className="flex-1 space-y-1.5 min-w-0">
-                        <h4 className="text-lg font-black text-foreground">
+                        <h3 className="text-lg font-black leading-snug text-foreground break-words">
                           {exercise.exercise.name}
-                        </h4>
-                        <div className="flex items-center gap-1.5 text-xs font-black text-muted-foreground">
-                          <Clock className="h-3.5 w-3.5" />
-                          <span>
-                            {exercise.restTime ? `${exercise.restTime}s` : "0s"}{" "}
+                        </h3>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-black text-muted-foreground">
+                          <span className="flex items-center gap-1.5">
+                            <Clock className="h-3.5 w-3.5" aria-hidden />
+                            {exercise.restTime
+                              ? `${exercise.restTime}s`
+                              : "0s"}{" "}
                             rest
                           </span>
+                          {!exercise.isActive && (
+                            <span className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-foreground">
+                              <CircleSlash className="h-3 w-3" aria-hidden />
+                              Skipped
+                            </span>
+                          )}
                         </div>
                         {exercise.exercise.description && (
                           <div className="space-y-2">
@@ -598,24 +495,6 @@ export default function WorkoutDetailPage() {
                             >
                               {exercise.exercise.description}
                             </p>
-
-                            {/* Show images when expanded for system exercises only */}
-                            {expandedDescriptions.has(exercise.exercise.id) &&
-                              !exercise.exercise.userId &&
-                              exercise.exercise.images &&
-                              exercise.exercise.images.length > 0 && (
-                                <div className="grid grid-cols-2 gap-2 mt-3">
-                                  {exercise.exercise.images.map(
-                                    (image, imgIndex) => (
-                                      <ExerciseImage
-                                        key={imgIndex}
-                                        src={`https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/${image}`}
-                                        alt={`${exercise.exercise.name} - ${imgIndex + 1}`}
-                                      />
-                                    ),
-                                  )}
-                                </div>
-                              )}
 
                             {exercise.exercise.description.length > 150 && (
                               <Button
@@ -640,8 +519,27 @@ export default function WorkoutDetailPage() {
                             )}
                           </div>
                         )}
+                        {/* Built-in exercises only. Hidden behind "Show more" only when there is a long description to expand. */}
+                        {(expandedDescriptions.has(exercise.exercise.id) ||
+                          (exercise.exercise.description?.length ?? 0) <=
+                            150) &&
+                          !exercise.exercise.userId &&
+                          exercise.exercise.images &&
+                          exercise.exercise.images.length > 0 && (
+                            <div className="grid max-w-sm grid-cols-3 gap-2 mt-3">
+                              {exercise.exercise.images.map(
+                                (image, imgIndex) => (
+                                  <ExerciseImage
+                                    key={imgIndex}
+                                    src={exerciseImageUrl(image)}
+                                    alt={`${exercise.exercise.name} - ${imgIndex + 1}`}
+                                  />
+                                ),
+                              )}
+                            </div>
+                          )}
                         {exercise.exercise.notes && (
-                          <p className="text-xs text-muted-foreground/60 italic leading-relaxed">
+                          <p className="text-sm text-muted-foreground italic leading-relaxed">
                             {exercise.exercise.notes}
                           </p>
                         )}
@@ -649,14 +547,35 @@ export default function WorkoutDetailPage() {
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button
-                            size="sm"
+                            size="icon-lg"
                             variant="ghost"
-                            className="h-8 w-8 p-0 shrink-0"
+                            className="-mr-2 -mt-1 shrink-0"
+                            aria-label={`Actions for ${exercise.exercise.name}`}
                           >
-                            <MoreVertical className="h-4 w-4" />
+                            <MoreVertical className="size-5" />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
+                        <DropdownMenuContent align="end" className="w-56">
+                          <DropdownMenuItem
+                            onClick={() => handleMoveExercise(index, -1)}
+                            disabled={index === 0 || isReordering}
+                            className="cursor-pointer"
+                          >
+                            <ArrowUp className="h-4 w-4 mr-2" />
+                            Move up
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={() => handleMoveExercise(index, 1)}
+                            disabled={
+                              index === workoutData.exercises.length - 1 ||
+                              isReordering
+                            }
+                            className="cursor-pointer"
+                          >
+                            <ArrowDown className="h-4 w-4 mr-2" />
+                            Move down
+                          </DropdownMenuItem>
+                          <DropdownMenuSeparator />
                           <DropdownMenuItem
                             onClick={() =>
                               openRestTimeDialog(
@@ -719,11 +638,10 @@ export default function WorkoutDetailPage() {
                             disabled={isUpdatingWorkout}
                             className="cursor-pointer"
                           >
-                            <Switch
-                              checked={exercise.isActive}
-                              className="h-4 w-4 mr-2 pointer-events-none"
-                            />
-                            {exercise.isActive ? "Deactivate" : "Activate"}
+                            <CircleSlash className="h-4 w-4 mr-2" />
+                            {exercise.isActive
+                              ? "Skip in this workout"
+                              : "Include in workout"}
                           </DropdownMenuItem>
                         </DropdownMenuContent>
                       </DropdownMenu>
@@ -736,10 +654,10 @@ export default function WorkoutDetailPage() {
             <EmptyState
               icon={Dumbbell}
               title="No exercises yet"
-              description="Add your first exercise to this workout to get started"
+              description="Pick from the library or make your own."
               action={{
-                label: "Add Exercise",
-                onClick: handleOpenAddExerciseDialog,
+                label: "Add exercises",
+                onClick: () => router.push(addHref),
               }}
             />
           )}
@@ -757,12 +675,12 @@ export default function WorkoutDetailPage() {
           >
             <DialogHeader>
               <DialogTitle className="text-2xl">
-                {editingExercise ? "Edit Exercise" : "Add Exercise"}
+                {editingExercise ? "Edit exercise" : "Create exercise"}
               </DialogTitle>
               <DialogDescription>
                 {editingExercise
                   ? "Update the exercise details below"
-                  : "Choose to select an existing exercise or create a new one"}
+                  : "It's saved to your library and added to this workout."}
               </DialogDescription>
             </DialogHeader>
 
@@ -854,362 +772,12 @@ export default function WorkoutDetailPage() {
                 </form>
               </Form>
             ) : (
-              // Add Exercise with Tabs
-              <Tabs
-                value={addMode}
-                onValueChange={(value) =>
-                  setAddMode(value as "existing" | "new")
-                }
-                className="w-full"
-              >
-                <TabsList className="grid w-full grid-cols-2">
-                  <TabsTrigger value="existing">Select Existing</TabsTrigger>
-                  <TabsTrigger value="new">Create New</TabsTrigger>
-                </TabsList>
-
-                {/* Select Existing Exercise Tab */}
-                <TabsContent value="existing" className="space-y-6 mt-6">
-                  <div className="space-y-4">
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">Exercise *</label>
-                      <Combobox
-                        value={selectedExerciseId}
-                        itemToStringLabel={(id) => {
-                          const exercise = exercises.find((e) => e.id === id);
-                          return exercise?.name ?? "";
-                        }}
-                        onValueChange={(value) => {
-                          if (typeof value === "string") {
-                            setSelectedExerciseId(value);
-                          }
-                        }}
-                        onInputValueChange={(value) =>
-                          setExerciseSearch(value ?? "")
-                        }
-                        onOpenChange={(open) => {
-                          if (open) {
-                            setExerciseSearch("");
-                          }
-                        }}
-                      >
-                        <ComboboxInput
-                          placeholder="Search for an exercise..."
-                          className="w-full h-12 "
-                          showClear
-                          onKeyDown={(event) => {
-                            if (event.key === "Escape") {
-                              setSelectedExerciseId("");
-                              setExerciseSearch("");
-                            }
-                          }}
-                        />
-                        <ComboboxContent>
-                          <ComboboxList
-                            className="overscroll-contain"
-                            onScroll={(event) => {
-                              if (!hasNextPage || isFetchingNextPage) return;
-                              const target = event.currentTarget;
-                              const threshold = 24;
-                              const reachedBottom =
-                                target.scrollHeight -
-                                  target.scrollTop -
-                                  target.clientHeight <=
-                                threshold;
-                              if (reachedBottom) {
-                                fetchNextPage();
-                              }
-                            }}
-                          >
-                            {isExercisesLoading ? (
-                              <div className="p-3 text-sm text-muted-foreground">
-                                Loading exercises...
-                              </div>
-                            ) : exercisesError ? (
-                              <div className="p-3 text-sm text-destructive">
-                                Failed to load exercises.
-                              </div>
-                            ) : (
-                              <>
-                                {exercises
-                                  .filter(
-                                    (ex) =>
-                                      !workoutData?.exercises.some(
-                                        (wex) => wex.exercise.id === ex.id,
-                                      ),
-                                  )
-                                  .map((exercise) => (
-                                    <ComboboxItem
-                                      key={exercise.id}
-                                      value={exercise.id}
-                                    >
-                                      <div className="flex flex-col">
-                                        <span className="font-medium">
-                                          {exercise.name}
-                                        </span>
-                                        {exercise.description && (
-                                          <span className="text-xs text-muted-foreground line-clamp-1">
-                                            {exercise.description}
-                                          </span>
-                                        )}
-                                      </div>
-                                    </ComboboxItem>
-                                  ))}
-                                <ComboboxEmpty>
-                                  No exercises found. Try creating a new one.
-                                </ComboboxEmpty>
-                              </>
-                            )}
-                          </ComboboxList>
-                          {isFetchingNextPage && (
-                            <div className="border-t p-2 text-center text-xs text-muted-foreground">
-                              Loading more...
-                            </div>
-                          )}
-                        </ComboboxContent>
-                      </Combobox>
-                    </div>
-
-                    {selectedExerciseId && (
-                      <div className=" border border-border/50 bg-muted/30 p-4 space-y-3">
-                        <div className="space-y-1">
-                          <h4 className="text-sm font-semibold">
-                            {
-                              exercises.find((e) => e.id === selectedExerciseId)
-                                ?.name
-                            }
-                          </h4>
-                          {exercises.find((e) => e.id === selectedExerciseId)
-                            ?.description && (
-                            <p className="text-xs text-muted-foreground">
-                              {
-                                exercises.find(
-                                  (e) => e.id === selectedExerciseId,
-                                )?.description
-                              }
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    <div className="space-y-2">
-                      <label className="text-sm font-medium">
-                        Rest Time (seconds) *
-                      </label>
-                      <Input
-                        placeholder="e.g., 60"
-                        type="number"
-                        min={0}
-                        step={1}
-                        className="h-12  text-center font-semibold w-24"
-                        value={selectedExerciseRestTime}
-                        onChange={(e) =>
-                          setSelectedExerciseRestTime(Number(e.target.value))
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  <div className="flex gap-3 justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={closeDialogs}
-                      className=""
-                    >
-                      Cancel
-                    </Button>
-                    <Button
-                      type="button"
-                      onClick={handleAddExistingExercise}
-                      disabled={!selectedExerciseId || isAddingExisting}
-                      className=" gap-2"
-                    >
-                      {isAddingExisting && (
-                        <Loader2 className="h-4 w-4 animate-spin" />
-                      )}
-                      Add Exercise
-                    </Button>
-                  </div>
-                </TabsContent>
-
-                {/* Create New Exercise Tab */}
-                <TabsContent value="new" className="mt-6">
-                  <Form {...exerciseForm}>
-                    <form
-                      onSubmit={exerciseForm.handleSubmit(handleAddExercise)}
-                      className="space-y-6"
-                    >
-                      <FormField
-                        control={exerciseForm.control}
-                        name="name"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Exercise Name *</FormLabel>
-                            <FormControl>
-                              <Input
-                                placeholder="e.g., Bench Press"
-                                className="h-12 "
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={exerciseForm.control}
-                        name="description"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Description (optional)</FormLabel>
-                            <FormControl>
-                              <Textarea
-                                placeholder="Describe the exercise..."
-                                className=""
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={exerciseForm.control}
-                        name="notes"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Notes (optional)</FormLabel>
-                            <FormControl>
-                              <Textarea
-                                placeholder="Any additional notes (form cues, tips, etc.)"
-                                className=""
-                                {...field}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-
-                      <div className="flex gap-3 justify-between">
-                        <FormField
-                          control={exerciseForm.control}
-                          name="mechanic"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Mechanic *</FormLabel>
-                              <FormControl>
-                                <Select
-                                  onValueChange={field.onChange}
-                                  defaultValue={field.value}
-                                >
-                                  <SelectTrigger>
-                                    <SelectValue placeholder="Select a mechanic" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="compound">
-                                      Compound
-                                    </SelectItem>
-                                    <SelectItem value="isolation">
-                                      Isolation
-                                    </SelectItem>
-                                    <SelectItem value="accessory">
-                                      Accessory
-                                    </SelectItem>
-                                    <SelectItem value="other">Other</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                        <FormField
-                          control={exerciseForm.control}
-                          name="equipment"
-                          render={({ field }) => (
-                            <FormItem>
-                              <FormLabel>Equipment *</FormLabel>
-                              <FormControl>
-                                <Select
-                                  onValueChange={field.onChange}
-                                  defaultValue={field.value}
-                                >
-                                  <SelectTrigger>
-                                    <SelectValue placeholder="Select equipment" />
-                                  </SelectTrigger>
-                                  <SelectContent>
-                                    <SelectItem value="barbell">
-                                      Barbell
-                                    </SelectItem>
-                                    <SelectItem value="dumbbell">
-                                      Dumbbell
-                                    </SelectItem>
-                                    <SelectItem value="cable">Cable</SelectItem>
-                                    <SelectItem value="machine">
-                                      Machine
-                                    </SelectItem>
-                                    <SelectItem value="bodyweight">
-                                      Bodyweight
-                                    </SelectItem>
-                                    <SelectItem value="other">Other</SelectItem>
-                                  </SelectContent>
-                                </Select>
-                              </FormControl>
-                              <FormMessage />
-                            </FormItem>
-                          )}
-                        />
-                      </div>
-                      <FormField
-                        control={exerciseForm.control}
-                        name="restTime"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>Rest Time (seconds) *</FormLabel>
-                            <FormControl>
-                              <Input
-                                placeholder="e.g., 60"
-                                type="number"
-                                min={0}
-                                step={1}
-                                className="h-12  text-center font-semibold w-24"
-                                {...field}
-                                value={field.value || ""}
-                                onChange={(e) => {
-                                  field.onChange(Number(e.target.value));
-                                }}
-                              />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <div className="flex gap-3 justify-end">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          onClick={closeDialogs}
-                          className=""
-                        >
-                          Cancel
-                        </Button>
-                        <Button
-                          type="submit"
-                          disabled={isCreatePending}
-                          className=" gap-2"
-                        >
-                          {isCreatePending && (
-                            <Loader2 className="h-4 w-4 animate-spin" />
-                          )}
-                          Create Exercise
-                        </Button>
-                      </div>
-                    </form>
-                  </Form>
-                </TabsContent>
-              </Tabs>
+              <ExerciseForm
+                form={exerciseForm}
+                onSubmit={handleAddExercise}
+                onCancel={closeDialogs}
+                isPending={isCreatePending}
+              />
             )}
           </DialogContent>
         </Dialog>
@@ -1229,9 +797,8 @@ export default function WorkoutDetailPage() {
               <DialogDescription>
                 {exerciseToDelete?.userId ? (
                   <>
-                    Are you sure you want to delete this exercise? This will
-                    permanently remove it from your exercises and all workouts.
-                    This action cannot be undone.
+                    This removes the exercise from this workout and from your
+                    library. Other workouts and past logs that use it keep it.
                   </>
                 ) : (
                   <>
@@ -1307,9 +874,13 @@ export default function WorkoutDetailPage() {
                   defaultValue={editingRestTime?.currentRestTime ?? 0}
                   className="h-12  text-center font-semibold"
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      const input = e.currentTarget;
-                      handleUpdateRestTime(Number(input.value));
+                    if (
+                      e.key === "Enter" &&
+                      e.currentTarget.value.trim() !== ""
+                    ) {
+                      handleUpdateRestTime(
+                        Math.max(0, Number(e.currentTarget.value)),
+                      );
                     }
                   }}
                 />
@@ -1329,9 +900,11 @@ export default function WorkoutDetailPage() {
                   const input = document.getElementById(
                     "restTime",
                   ) as HTMLInputElement;
-                  if (input) {
-                    handleUpdateRestTime(Number(input.value));
+                  if (!input || input.value.trim() === "") {
+                    toast.error("Enter a rest time in seconds");
+                    return;
                   }
+                  handleUpdateRestTime(Math.max(0, Number(input.value)));
                 }}
                 disabled={isUpdatingWorkout}
                 className=" gap-2"

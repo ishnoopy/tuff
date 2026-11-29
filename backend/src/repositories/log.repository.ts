@@ -316,3 +316,29 @@ export async function findLatestLogs(userId: string, exerciseIds: string[]) {
 
   return toCamelCase(leanLogs) as ILog[];
 }
+
+const SESSION_WINDOW_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * The user's most recent session, oldest log first: every log that shares the
+ * latest log's workout and was made within 12 hours before it.
+ */
+export async function findLatestSessionLogs(userId: string) {
+  const latest = await LogModel.findOne({ user_id: userId })
+    .sort({ created_at: -1 })
+    .lean();
+
+  if (!latest?.created_at) return [];
+
+  const logs = await LogModel.find({
+    user_id: userId,
+    workout_id: latest.workout_id,
+    created_at: mongoose.trusted({
+      $gte: new Date(latest.created_at.getTime() - SESSION_WINDOW_MS),
+    }),
+  })
+    .populate("workout_id")
+    .sort({ created_at: 1 })
+    .lean();
+  return toCamelCase(logs) as ILog[];
+}

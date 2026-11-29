@@ -27,3 +27,5 @@ node_modules/
 .playwright-mcp
 
 reasonix.toml
+.codegraph
+.pnpm-store/*

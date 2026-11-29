@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@/lib/utils";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 interface DrumPickerProps {
   value: number;
@@ -11,9 +11,11 @@ interface DrumPickerProps {
   visibleItems?: number;
   formatValue?: (v: number) => string;
   className?: string;
+  /** Accessible name; also exposes the wheel as a keyboard-operable spinbutton. */
+  label?: string;
 }
 
-const SELECTED_FONT_SIZE = "15px";
+const SELECTED_FONT_SIZE = "18px";
 const NEIGHBOR_FONT_SIZE = "10px";
 
 /**
@@ -21,6 +23,7 @@ const NEIGHBOR_FONT_SIZE = "10px";
  * neighbours are small and faded. Scrolling is native (touch + wheel) so it
  * works on mobile without any tap/long-press to activate. Only the centered
  * row's style is mutated on scroll, so it stays smooth even with long lists.
+ * Tapping the wheel (or pressing Enter) swaps in a text input for typed entry.
  */
 export function DrumPicker({
   value,
@@ -30,7 +33,9 @@ export function DrumPicker({
   visibleItems = 3,
   formatValue,
   className,
+  label,
 }: DrumPickerProps) {
+  const [draft, setDraft] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const onChangeRef = useRef(onChange);
   const itemsRef = useRef(items);
@@ -117,6 +122,42 @@ export function DrumPicker({
     }, 140);
   };
 
+  const format = (v: number) => (formatValue ? formatValue(v) : String(v));
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (draft !== null) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      setDraft(format(value));
+      return;
+    }
+
+    const last = items.length - 1;
+    const current = findClosestIndex(value, items);
+    const targets: Record<string, number> = {
+      ArrowUp: current + 1,
+      ArrowDown: current - 1,
+      PageUp: current + 10,
+      PageDown: current - 10,
+      Home: 0,
+      End: last,
+    };
+    const target = targets[event.key];
+    if (target === undefined) return;
+
+    event.preventDefault();
+    const next = Math.min(Math.max(target, 0), last);
+    if (next !== current) onChange(items[next]);
+  };
+
+  const commitDraft = () => {
+    const typed = Number.parseFloat((draft ?? "").replace(",", "."));
+    setDraft(null);
+    if (Number.isNaN(typed)) return;
+    const next = items[findClosestIndex(typed, items)];
+    if (next !== value) onChange(next);
+  };
+
   const maskImage = `linear-gradient(to bottom, transparent 0%, black ${Math.round((offset / overlayHeight) * 100)}%, black ${Math.round(((offset + itemHeight) / overlayHeight) * 100)}%, transparent 100%)`;
 
   return (
@@ -124,6 +165,18 @@ export function DrumPicker({
       className={cn("relative overflow-hidden", className)}
       style={{ height: overlayHeight }}
       onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => {
+        if (draft === null) setDraft(format(value));
+      }}
+      onKeyDown={handleKeyDown}
+      {...(label && {
+        role: "spinbutton",
+        tabIndex: 0,
+        "aria-label": label,
+        "aria-valuenow": value,
+        "aria-valuemin": items[0],
+        "aria-valuemax": items[items.length - 1],
+      })}
     >
       <div
         ref={scrollRef}
@@ -145,11 +198,27 @@ export function DrumPicker({
             className="flex items-center justify-center font-bold opacity-40 select-none"
             style={{ height: itemHeight, fontSize: NEIGHBOR_FONT_SIZE, scrollSnapAlign: "center", lineHeight: 1 }}
           >
-            {formatValue ? formatValue(item) : item}
+            {format(item)}
           </div>
         ))}
         <div style={{ height: offset, flexShrink: 0 }} />
       </div>
+      {draft !== null && (
+        <input
+          autoFocus
+          inputMode="decimal"
+          aria-label={label}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={commitDraft}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") setDraft(null);
+          }}
+          className="absolute inset-0 w-full rounded-md border border-ring bg-card text-center font-mono text-base font-black tabular-nums outline-none"
+        />
+      )}
     </div>
   );
 }
