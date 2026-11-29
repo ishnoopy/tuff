@@ -148,15 +148,31 @@ docker compose logs -f caddy
 
 ## Step 7: Automated Deployment with GitHub Actions
 
-The workflow in `.github/workflows/ci.yml` automatically deploys on push to `main` via SSH.
+The workflow in `.github/workflows/ci.yml` runs on every push to `main` and on every pull request.
+
+1. **Checks** (pushes and pull requests): backend type check and tests, frontend lint and type check.
+2. **Build and push** (push to `main` only, after the checks pass): both images, built from the repo root, tagged `latest` and with the commit SHA.
+3. **Deploy** (after both images are pushed): copies `deployed/docker-compose.yml` to `~/app/fit-check/` on the server, pulls, restarts, then checks `/api/health` and the home page.
+
+A pull request never builds images or deploys.
 
 Add these secrets in **GitHub > Settings > Secrets and variables > Actions**:
 
 | Secret | Value |
 |--------|-------|
+| `DOCKER_USERNAME` | Docker Hub username |
+| `DOCKER_PASSWORD` | Docker Hub password or access token |
 | `EC2_HOST` | EC2 public IP or DNS |
-| `EC2_USERNAME` | SSH username (e.g. `ubuntu`) |
+| `EC2_USERNAME` | SSH username (e.g. `ec2-user`) |
 | `EC2_KEY` | Contents of your `.pem` private key file |
+
+And this variable, under the **Variables** tab:
+
+| Variable | Value |
+|----------|-------|
+| `DOMAIN` | The site's domain, without `https://`; used by the health checks |
+
+To roll back, set the image tags in `deployed/docker-compose.yml` on the server to an earlier commit SHA and run `docker compose up -d`.
 
 ---
 
