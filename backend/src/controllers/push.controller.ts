@@ -80,3 +80,9 @@ export async function cancelRestTimerPush(c: Context) {
   pushService.cancelRestTimerPushService(c.get("user").id);
   return c.json({ success: true }, StatusCodes.OK);
 }
+
+export async function sendTestPush(c: Context) {
+  const result = await pushService.sendTestPushService(c.get("user").id);
+
+  return c.json({ success: true, data: result }, StatusCodes.OK);
+}

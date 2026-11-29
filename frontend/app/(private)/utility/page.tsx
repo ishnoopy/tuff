@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import {
   Bell,
   Clock,
+  Loader2,
   Pause,
   Play,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
   VolumeX,
   X,
 } from "lucide-react";
+import { sendTestPush } from "@/lib/push";
 import { cn } from "@/lib/utils";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -40,6 +42,11 @@ export default function UtilityPage() {
   const [customDialogOpen, setCustomDialogOpen] = useState(false);
   const [customMinutes, setCustomMinutes] = useState("");
   const [isRinging, setIsRinging] = useState(false);
+  const [isTestingAlert, setIsTestingAlert] = useState(false);
+  const [alertTest, setAlertTest] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const isRunning = startedAt !== null;
@@ -367,6 +374,46 @@ export default function UtilityPage() {
             Set a time to start the countdown
           </p>
         )}
+
+        <section
+          aria-labelledby="rest-alerts"
+          className="flex items-center justify-between gap-3 rounded-3xl border border-border bg-card p-4"
+        >
+          <div className="min-w-0">
+            <h2 id="rest-alerts" className="text-base font-black">
+              Rest alerts
+            </h2>
+            <p
+              aria-live="polite"
+              className={cn(
+                "mt-0.5 text-sm font-medium",
+                alertTest && !alertTest.ok
+                  ? "text-foreground"
+                  : "text-muted-foreground",
+              )}
+            >
+              {alertTest?.message ??
+                "A notification when your rest timer ends, even with the phone locked."}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            className="shrink-0"
+            disabled={isTestingAlert}
+            onClick={async () => {
+              setIsTestingAlert(true);
+              setAlertTest(await sendTestPush());
+              setIsTestingAlert(false);
+            }}
+          >
+            {isTestingAlert ? (
+              <Loader2 className="animate-spin motion-reduce:animate-none" />
+            ) : (
+              <Bell />
+            )}
+            {isTestingAlert ? "Sending…" : "Send test"}
+          </Button>
+        </section>
       </div>
 
       {/* Custom time dialog */}

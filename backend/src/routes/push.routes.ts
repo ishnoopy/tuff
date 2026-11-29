@@ -4,6 +4,7 @@ import {
   getPushPublicKey,
   savePushSubscription,
   scheduleRestTimerPush,
+  sendTestPush,
 } from "../controllers/push.controller.js";
 import { authMiddleware } from "../middlewares/auth.middleware.js";
 import { generalRateLimiter } from "../middlewares/rate-limiter.middleware.js";
@@ -22,6 +23,7 @@ const router = new Hono()
     generalRateLimiter,
     scheduleRestTimerPush,
   )
+  .post("/push/test", authMiddleware, generalRateLimiter, sendTestPush)
   .delete(
     "/push/rest-timer",
     authMiddleware,
