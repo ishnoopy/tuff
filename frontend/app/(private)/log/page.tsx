@@ -32,7 +32,7 @@ import {
   getItemFromLocalStorage,
   getRpeLabel,
 } from "@/lib/utils";
-import { IExercise, ILog, ISetData } from "@/types";
+import { IExercise, ILog, ISetData, IWorkout } from "@/types";
 import {
   closestCenter,
   DndContext,
@@ -130,6 +130,22 @@ const WEIGHT_ITEMS = Array.from(
   { length: 501 },
   (_, weightIndex) => Math.round(weightIndex * 0.5 * 10) / 10,
 );
+/** 15s to 10min; the workout API rejects 0 and anything over 600. */
+const REST_ITEMS = Array.from({ length: 40 }, (_, restIndex) => (restIndex + 1) * 15);
+
+/** Rebuilds a workout's exercises for a PATCH in saved order; the API numbers them by position. */
+const toWorkoutExercisesPayload = (workout: IWorkout) =>
+  [...workout.exercises]
+    .sort(
+      (a, b) =>
+        (a.order ?? Number.MAX_SAFE_INTEGER) -
+        (b.order ?? Number.MAX_SAFE_INTEGER),
+    )
+    .map((exerciseItem) => ({
+      exercise: exerciseItem.exercise.id,
+      restTime: exerciseItem.restTime,
+      isActive: exerciseItem.isActive,
+    }));
 
 const formSchema = z.object({
   planId: z.string().min(1, { message: "Plan is required" }),
@@ -370,6 +386,12 @@ export default function LogPage() {
   const [swapTarget, setSwapTarget] = useState<{
     original: IExercise;
     current: IExercise;
+  } | null>(null);
+  /** The workout slot whose rest time is being edited; `exerciseId` is the workout's own exercise, not a stand-in. */
+  const [restEdit, setRestEdit] = useState<{
+    exerciseId: string;
+    exerciseName: string;
+    restTime: number;
   } | null>(null);
   const [historyError, setHistoryError] = useState<Record<string, boolean>>({});
   const hapticsRef = useRef<WebHaptics | null>(null);
@@ -876,7 +898,7 @@ export default function LogPage() {
     handleExerciseChange(originalId);
   };
 
-  const makeSwapPermanentMutation = useUpdateWorkout({
+  const updateWorkoutMutation = useUpdateWorkout({
     workoutId: activeWorkoutId,
     enableToast: false,
     queryKey: ["workouts", activePlanId],
@@ -894,30 +916,44 @@ export default function LogPage() {
   const handleMakeSwapPermanent = (original: IExercise, standIn: IExercise) => {
     if (!workoutData) return;
 
-    makeSwapPermanentMutation.mutate(
+    updateWorkoutMutation.mutate(
       {
         title: workoutData.title,
         description: workoutData.description,
-        // The API numbers exercises by position, so they go back in their saved order.
-        exercises: [...workoutData.exercises]
-          .sort(
-            (a, b) =>
-              (a.order ?? Number.MAX_SAFE_INTEGER) -
-              (b.order ?? Number.MAX_SAFE_INTEGER),
-          )
-          .map((exerciseItem) => ({
-            exercise:
-              exerciseItem.exercise.id === original.id
-                ? standIn.id
-                : exerciseItem.exercise.id,
-            restTime: exerciseItem.restTime,
-            isActive: exerciseItem.isActive,
-          })),
+        exercises: toWorkoutExercisesPayload(workoutData).map((item) =>
+          item.exercise === original.id
+            ? { ...item, exercise: standIn.id }
+            : item,
+        ),
       },
       {
         onSuccess: () => {
           clearSwapStreak(activeWorkoutId, original.id);
           toast.success(`${standIn.name} is now part of ${workoutData.title}`);
+        },
+      },
+    );
+  };
+
+  /** Saves the edited rest time into the workout, so every later session uses it too. */
+  const handleSaveRestTime = () => {
+    if (!workoutData || !restEdit) return;
+    const { exerciseId, exerciseName, restTime } = restEdit;
+
+    updateWorkoutMutation.mutate(
+      {
+        title: workoutData.title,
+        description: workoutData.description,
+        exercises: toWorkoutExercisesPayload(workoutData).map((item) =>
+          item.exercise === exerciseId ? { ...item, restTime } : item,
+        ),
+      },
+      {
+        onSuccess: () => {
+          setRestEdit(null);
+          toast.success(
+            `${exerciseName} rest set to ${formatSecondsToMinutesSeconds(restTime)}`,
+          );
         },
       },
     );
@@ -1731,9 +1767,7 @@ export default function LogPage() {
                                     type="button"
                                     variant="outline"
                                     className="shrink-0 text-xs font-black"
-                                    disabled={
-                                      makeSwapPermanentMutation.isPending
-                                    }
+                                    disabled={updateWorkoutMutation.isPending}
                                     onClick={() =>
                                       handleMakeSwapPermanent(
                                         original,
@@ -1844,6 +1878,28 @@ export default function LogPage() {
                                         exerciseItem.restTime ?? 0,
                                       )}
                                     </span>
+                                  </button>
+                                )}
+
+                                {hasRestTime && isActiveExercise && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRestEdit({
+                                        exerciseId: (
+                                          exerciseItem.swappedFor ?? exercise
+                                        ).id,
+                                        exerciseName: exercise.name,
+                                        restTime: exerciseItem.restTime,
+                                      })
+                                    }
+                                    aria-label={`Edit rest time for ${exercise.name}`}
+                                    className="relative flex shrink-0 cursor-pointer items-center rounded-full border border-border bg-card p-1.5 text-muted-foreground outline-none transition-colors after:absolute after:-inset-1.5 hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                  >
+                                    <Pencil
+                                      className="h-3.5 w-3.5"
+                                      aria-hidden
+                                    />
                                   </button>
                                 )}
                               </div>
@@ -2416,6 +2472,50 @@ export default function LogPage() {
             onSwap={handleSwapExercise}
           />
         )}
+      </Dialog>
+
+      <Dialog
+        open={!!restEdit}
+        onOpenChange={(open) => !open && setRestEdit(null)}
+      >
+        <DialogContent className="max-w-[95vw] sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Rest time</DialogTitle>
+            <DialogDescription>
+              {restEdit?.exerciseName}. Saved to {workoutData?.title}, so later
+              sessions use it too.
+            </DialogDescription>
+          </DialogHeader>
+          {restEdit && (
+            <DrumPicker
+              label="Rest time"
+              value={restEdit.restTime}
+              items={REST_ITEMS}
+              itemHeight={28}
+              // ponytail: plain seconds, since typed entry parses the shown text and "1:30" would read as 1
+              formatValue={(seconds) => `${seconds}s`}
+              onChange={(restTime) =>
+                setRestEdit((prev) => (prev ? { ...prev, restTime } : prev))
+              }
+            />
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setRestEdit(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleSaveRestTime}
+              disabled={updateWorkoutMutation.isPending}
+            >
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
       </Dialog>
 
       <Dialog
