@@ -1,3 +1,6 @@
+import flame from "@/assets/Flame.png";
+import approveMascot from "@/assets/hero-approve.png";
+import curiousMascot from "@/assets/hero-onboarding.png";
 import phoneMockup from "@/assets/tuff-landing-page-phone-mockup.png";
 import { Button } from "@/components/ui/button";
 import {
@@ -17,6 +20,8 @@ import { cookies } from "next/headers";
 import Image from "next/image";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { LandingVideo } from "./LandingVideo";
+import { PhoneJourney } from "./PhoneJourney";
 
 export const metadata: Metadata = {
   title: "TUFF - Train, log, repeat.",
@@ -47,27 +52,24 @@ export const metadata: Metadata = {
   },
 };
 
-const proofStats = [
-  { value: "0:42", label: "rest left" },
-  { value: "13", label: "weeks visible" },
-  { value: "1 tap", label: "to log a set" },
-];
-
 const flow = [
   {
     icon: ListChecks,
     title: "Pick the plan",
     copy: "Open today with the workout already in order.",
+    screen: "plans",
   },
   {
     icon: Dumbbell,
     title: "Log the set",
     copy: "Reps, weight, notes, and last performance stay close.",
+    screen: "log",
   },
   {
     icon: TrendingUp,
     title: "See the pattern",
     copy: "Training days turn into a visible grid, not a buried report.",
+    screen: "stats",
   },
 ];
 
@@ -77,7 +79,6 @@ const details = [
   "Exercise history",
   "Training grid",
   "Streak buffer",
-  "Coach prompts",
 ];
 
 export default async function LandingPage() {
@@ -88,8 +89,9 @@ export default async function LandingPage() {
   }
 
   return (
-    <main className="relative min-h-screen overflow-hidden bg-background text-foreground">
+    <main className="relative min-h-screen overflow-x-clip bg-background text-foreground">
       <div className="pointer-events-none absolute inset-0 tuff-landing-grid" />
+      <PhoneJourney />
 
       <header className="sticky top-0 z-50 border-b border-border bg-background/95">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
@@ -112,12 +114,7 @@ export default async function LandingPage() {
 
       <section className="relative mx-auto grid max-w-7xl items-start gap-12 px-4 pb-16 pt-8 sm:px-6 md:min-h-[calc(100svh-73px)] lg:grid-cols-[minmax(0,0.9fr)_minmax(360px,0.82fr)] lg:items-center lg:gap-10 lg:pt-10">
         <div className="relative z-10 max-w-3xl">
-          <div className="mb-5 inline-flex items-center gap-2 rounded-full border border-secondary bg-secondary px-4 py-2 text-sm font-black text-secondary-foreground">
-            <Timer className="size-4 text-primary" />
-            Live workout tracking without the clutter
-          </div>
-
-          <h1 className="max-w-4xl text-5xl font-black leading-[0.9] tracking-normal sm:text-7xl md:text-8xl lg:text-9xl">
+          <h1 className="max-w-4xl text-5xl font-black leading-[0.9] tracking-normal sm:text-7xl md:text-8xl">
             Train.
             <br />
             Log.
@@ -125,7 +122,7 @@ export default async function LandingPage() {
             Repeat.
           </h1>
 
-          <p className="mt-5 max-w-2xl text-lg font-black leading-tight text-foreground sm:text-2xl md:text-3xl">
+          <p className="mt-6 max-w-[42ch] text-lg font-semibold leading-snug text-foreground sm:text-xl">
             TUFF turns the messy middle of a workout into a clear session flow:
             what to lift, what you did last time, and what is already done.
           </p>
@@ -149,53 +146,29 @@ export default async function LandingPage() {
               </Link>
             </Button>
           </div>
-
-          <div className="mt-8 hidden max-w-2xl grid-cols-3 gap-3 sm:grid">
-            {proofStats.map((stat) => (
-              <div
-                key={stat.label}
-                className="rounded-[24px] border border-secondary bg-secondary p-4 text-secondary-foreground"
-              >
-                <p className="text-3xl font-black leading-none text-primary">
-                  {stat.value}
-                </p>
-                <p className="mt-2 text-xs font-black leading-tight">
-                  {stat.label}
-                </p>
-              </div>
-            ))}
-          </div>
         </div>
 
         <div className="relative mx-auto w-full max-w-[32rem] lg:max-w-[36rem] lg:justify-self-end xl:max-w-[38rem]">
-          <div className="absolute inset-x-10 bottom-3 h-32 rounded-full bg-secondary/25 blur-3xl" />
-          <div className="absolute -left-1 bottom-10 hidden rounded-[24px] border border-border bg-card px-4 py-3 shadow-lg sm:block lg:left-2">
-            <p className="text-2xl font-black leading-none text-accent">+1</p>
-            <p className="mt-1 text-xs font-black text-muted-foreground">
-              workout logged
-            </p>
-          </div>
-          <div className="relative isolate flex min-h-[23rem] items-center justify-center overflow-visible sm:min-h-[29rem] lg:min-h-[34rem]">
+          <div
+            data-phone-anchor="hero"
+            className="relative isolate flex min-h-[23rem] items-center justify-center sm:min-h-[29rem] lg:h-[40rem]"
+          >
             <Image
               src={phoneMockup}
               alt="Angled TUFF mobile dashboard showing the training grid and workout cards"
               priority
               sizes="(min-width: 1024px) 620px, 92vw"
-              className="relative z-10 h-auto max-h-[30rem] w-full object-contain drop-shadow-2xl sm:max-h-[36rem] lg:max-h-[40rem]"
+              className="h-auto max-h-[30rem] w-full object-contain drop-shadow-2xl sm:max-h-[36rem] lg:max-h-[40rem] in-data-[phone3d=on]:invisible"
             />
-            <div className="pointer-events-none absolute bottom-4 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-sidebar-border bg-sidebar px-4 py-2 text-xs font-black text-sidebar-foreground shadow-lg">
-              <span className="size-2 rounded-full bg-chart-4 tuff-live-dot" />
-              live session
-            </div>
           </div>
         </div>
       </section>
 
       <section
         id="session"
-        className="relative border-y border-border bg-secondary text-secondary-foreground"
+        className="relative scroll-mt-20 border-y border-border bg-secondary text-secondary-foreground"
       >
-        <div className="mx-auto grid max-w-7xl gap-8 px-4 py-16 sm:px-6 lg:grid-cols-[0.7fr_1fr] lg:py-20">
+        <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-16 lg:py-20 in-data-[phone3d=on]:items-start">
           <div>
             <p className="text-sm font-black uppercase tracking-[0.25em] text-primary">
               Session flow
@@ -203,29 +176,41 @@ export default async function LandingPage() {
             <h2 className="mt-4 text-5xl font-black leading-none sm:text-6xl">
               The app should feel like it is already spotting you.
             </h2>
+
+            {/* With the 3D phone on, the steps spread out so each one crosses the middle of the screen while the phone stays pinned. */}
+            <div className="mt-10 grid gap-4 in-data-[phone3d=on]:gap-[30svh] in-data-[phone3d=on]:pb-[30svh]">
+              {flow.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <article
+                    key={item.title}
+                    data-phone-step={item.screen}
+                    className="flex items-start gap-4 rounded-[30px] border border-sidebar-border bg-sidebar-accent p-5 transition-[opacity,border-color] duration-300 in-data-[phone3d=on]:opacity-50 data-[active=true]:border-primary data-[active=true]:opacity-100"
+                  >
+                    <div className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                      <Icon className="size-6" />
+                    </div>
+                    <div>
+                      <h3 className="text-2xl font-black leading-none">
+                        {item.title}
+                      </h3>
+                      <p className="mt-2 text-sm font-medium leading-relaxed text-secondary-foreground/75">
+                        {item.copy}
+                      </p>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-3">
-            {flow.map((item, index) => {
-              const Icon = item.icon;
-              return (
-                <article
-                  key={item.title}
-                  className="tuff-reveal rounded-[30px] border border-sidebar-border bg-sidebar-accent p-5"
-                  style={{ animationDelay: `${index * 120}ms` }}
-                >
-                  <div className="mb-5 flex size-12 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                    <Icon className="size-6" />
-                  </div>
-                  <h3 className="text-2xl font-black leading-none">
-                    {item.title}
-                  </h3>
-                  <p className="mt-3 text-sm font-medium leading-relaxed text-secondary-foreground/75">
-                    {item.copy}
-                  </p>
-                </article>
-              );
-            })}
+          <div
+            data-phone-anchor="session"
+            className="mx-auto flex items-center justify-center lg:sticky lg:top-[calc((100svh-36rem+73px)/2)] lg:h-[36rem] lg:w-[20rem] lg:justify-self-end"
+          >
+            <div className="in-data-[phone3d=on]:invisible">
+              <LandingVideo />
+            </div>
           </div>
         </div>
       </section>
@@ -262,12 +247,18 @@ export default async function LandingPage() {
             </div>
           </div>
 
-          <div className="rounded-[40px] border border-secondary bg-accent p-6 text-accent-foreground sm:p-8">
-            <Flame className="size-12 text-primary" />
+          <div className="relative rounded-[40px] border border-secondary bg-accent p-6 text-accent-foreground sm:p-8">
+            <Image
+              src={approveMascot}
+              alt=""
+              sizes="128px"
+              className="absolute -top-20 right-6 h-auto w-28 [image-rendering:pixelated] sm:w-32"
+            />
+            <Image src={flame} alt="" sizes="56px" className="size-14" />
             <h2 className="mt-6 text-5xl font-black leading-none">
               Stop restarting. Keep the streak warm.
             </h2>
-            <p className="mt-5 text-lg font-semibold leading-relaxed text-accent-foreground/85">
+            <p className="mt-5 text-xl font-bold leading-relaxed text-accent-foreground">
               TUFF is built for the reality of training: missed days, rest
               buffers, active plans, and quick logging when your hands are still
               chalky.
@@ -288,6 +279,12 @@ export default async function LandingPage() {
               </h2>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row lg:flex-col">
+              <Image
+                src={curiousMascot}
+                alt=""
+                sizes="128px"
+                className="mx-auto hidden h-auto w-32 [image-rendering:pixelated] lg:block"
+              />
               <Button size="lg" className="h-14 px-8 text-base" asChild>
                 <Link href="/register">
                   Create your account
