@@ -5,6 +5,7 @@ import ExerciseRoutes from "./exercise.routes.js";
 import FeedbackRoutes from "./feedback.routes.js";
 import GalleryRoutes from "./gallery.routes.js";
 import LogRoutes from "./log.routes.js";
+import NutritionRoutes from "./nutrition.routes.js";
 import PlanRoutes from "./plan.routes.js";
 import PostRoutes from "./post.routes.js";
 import PushRoutes from "./push.routes.js";
@@ -30,6 +31,7 @@ const groupRoutes = [
   BuddyRoutes,
   PushRoutes,
   WorkoutSessionRoutes,
+  NutritionRoutes,
 ] as const;
 
 export default groupRoutes;
