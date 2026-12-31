@@ -1,6 +1,60 @@
-// Bumped to drop route payloads cached by earlier versions, which hid new deploys.
-const CACHE_NAME = "tuff-shell-v4";
+// Bump to drop everything cached by earlier versions.
+const CACHE_NAME = "tuff-shell-v5";
 const STATIC_ASSETS = ["/"];
+
+// Pages that must open with no signal. The query string only picks a view, so one copy serves them all.
+const OFFLINE_PAGES = ["/food"];
+const NAVIGATION_TIMEOUT_MS = 3000;
+
+const isOfflinePage = (pathname) => OFFLINE_PAGES.includes(pathname);
+
+/** Stores a page and the scripts and styles it names, so it can start with no signal. */
+async function cachePage(pathname) {
+  const response = await fetch(pathname);
+  // A redirect means the session ended; storing it would show the login page offline.
+  if (!response.ok || response.redirected) return;
+
+  const cache = await caches.open(CACHE_NAME);
+  const html = await response.clone().text();
+  await cache.put(pathname, response);
+
+  const assets = new Set(html.match(/\/_next\/static\/[^"'\\\s)]+/g) || []);
+  await Promise.all(
+    [...assets].map(async (asset) => {
+      if (await cache.match(asset)) return;
+      const assetResponse = await fetch(asset);
+      if (assetResponse.ok) await cache.put(asset, assetResponse);
+    }),
+  );
+}
+
+/** Network first: cache-first kept serving the previous deploy's HTML. A stored copy wins after 3 seconds of weak signal. */
+async function openPage(request) {
+  const { pathname } = new URL(request.url);
+  const offlinePage = isOfflinePage(pathname);
+
+  const network = fetch(request).then((response) => {
+    if (response.ok) {
+      const copy = response.clone();
+      caches
+        .open(CACHE_NAME)
+        .then((cache) => cache.put(offlinePage ? pathname : request, copy));
+    }
+    return response;
+  });
+
+  const stored = await caches.match(request, { ignoreSearch: offlinePage });
+  if (!stored) {
+    return network.catch(
+      async () => (await caches.match("/")) || Response.error(),
+    );
+  }
+
+  const timeout = new Promise((resolve) =>
+    setTimeout(() => resolve(stored), NAVIGATION_TIMEOUT_MS),
+  );
+  return Promise.race([network.catch(() => stored), timeout]);
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -18,7 +72,11 @@ self.addEventListener("activate", (event) => {
       .then((cacheNames) =>
         Promise.all(
           cacheNames
-            .filter((cacheName) => cacheName !== CACHE_NAME)
+            .filter(
+              // Other caches hold data the app stores itself, such as the food table.
+              (cacheName) =>
+                cacheName.startsWith("tuff-shell-") && cacheName !== CACHE_NAME,
+            )
             .map((cacheName) => caches.delete(cacheName)),
         ),
       )
@@ -44,23 +102,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Pages go network-first: cache-first kept serving the previous deploy's HTML. The cache is the offline fallback.
   if (request.mode === "navigate") {
-    event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
-          if (networkResponse.ok) {
-            const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(request, responseToCache);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() =>
-          caches.match(request).then((cached) => cached || caches.match("/")),
-        ),
-    );
+    event.respondWith(openPage(request));
     return;
   }
 
@@ -80,6 +123,18 @@ self.addEventListener("fetch", (event) => {
 
         return networkResponse;
       });
+    }),
+  );
+});
+
+// Moving to a page inside the app never loads its HTML, so the page asks for a copy to be stored.
+self.addEventListener("message", (event) => {
+  const { type, path } = event.data || {};
+  if (type !== "cache-page" || !isOfflinePage(path)) return;
+
+  event.waitUntil(
+    cachePage(path).catch((error) => {
+      console.warn("Could not store the page for offline use:", error);
     }),
   );
 });

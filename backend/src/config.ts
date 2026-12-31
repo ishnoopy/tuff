@@ -23,6 +23,12 @@ const testDefaults =
       }
     : {};
 
+/** Compose passes an unset variable on as an empty string. */
+const optionalText = z.preprocess(
+  (value) => value || undefined,
+  z.string().optional(),
+);
+
 const envSchema = z.object({
   NODE_ENV: z.string().default("local"),
   DB_URL: z.string().min(1, "DB_URL is required"),
@@ -45,6 +51,28 @@ const envSchema = z.object({
   FCM_VAPID_PUBLIC_KEY: z.string().min(1).optional(),
   FCM_VAPID_PRIVATE_KEY: z.string().min(1).optional(),
   VAPID_SUBJECT: z.string().min(1).optional(),
+  // Food drafts from text and photos, through any OpenAI-compatible provider.
+  // Optional: without a key and a vision model the AI controls are hidden.
+  NUTRITION_AI_BASE_URL: optionalText,
+  NUTRITION_AI_API_KEY: optionalText,
+  NUTRITION_AI_VISION_MODEL: optionalText,
+  NUTRITION_AI_TEXT_MODEL: optionalText,
+  // JSON merged into every request, for settings that differ per provider.
+  NUTRITION_AI_EXTRA_BODY: z.preprocess(
+    (value) => value || "{}",
+    z.string().transform((text, context): Record<string, unknown> => {
+      try {
+        return JSON.parse(text);
+      } catch {
+        context.addIssue({ code: "custom", message: "Must be JSON" });
+        return z.NEVER;
+      }
+    }),
+  ),
+  NUTRITION_AI_DAILY_CAP: z.preprocess(
+    (value) => value || 30,
+    z.coerce.number().int().positive(),
+  ),
   POST_MEDIA_MAX_BYTES: z.coerce
     .number()
     .int()

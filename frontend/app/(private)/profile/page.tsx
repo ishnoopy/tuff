@@ -26,17 +26,28 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { canUseFood } from "@/lib/food/access";
 import { api } from "@/lib/api";
 import { formatPostTime } from "@/lib/utils";
 import { IUser } from "@/types";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Grid3x3, HeartIcon, Pencil, Settings2, UserIcon } from "lucide-react";
+import {
+  ChevronRightIcon,
+  Grid3x3,
+  HeartIcon,
+  Pencil,
+  Settings2,
+  UserIcon,
+  UsersIcon,
+} from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
+import { countPendingBumps, useMutuals } from "@/hooks/query/useBuddies";
 import { useUser } from "../../providers";
 
 const profileFormSchema = z.object({
@@ -196,6 +207,7 @@ const getFollowing = (username: string) =>
 
 export default function ProfilePage() {
   const { user } = useUser();
+  const pendingBumps = countPendingBumps(useMutuals(user?.username).data);
   const queryClient = useQueryClient();
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const [isSettingsDialogOpen, setIsSettingsDialogOpen] = useState(false);
@@ -348,7 +360,10 @@ export default function ProfilePage() {
   });
 
   const handleProfileSubmit = (values: ProfileFormValues) => {
-    updateProfileMutation.mutate(values);
+    updateProfileMutation.mutate(
+      // Weigh-ins own the weight here; a form left open must not overwrite a newer one.
+      canUseFood(user) ? { ...values, weight: undefined } : values,
+    );
   };
 
   const handleSettingsSubmit = (values: SettingsFormValues) => {
@@ -387,7 +402,7 @@ export default function ProfilePage() {
   };
 
   return (
-    <div className="min-h-screen pb-24 bg-background">
+    <div className="min-h-screen pb-nav bg-background">
       <div className="mx-auto max-w-2xl space-y-4 p-4">
         <section className="rounded-[32px] border border-border bg-card px-4 pb-5 pt-5 shadow-sm sm:px-6 sm:pt-6">
           <div className="flex items-start gap-4 sm:gap-8">
@@ -439,17 +454,17 @@ export default function ProfilePage() {
                 <button
                   type="button"
                   onClick={() => setIsFollowersDialogOpen(true)}
-                  className="cursor-pointer"
+                  className="hit-slop cursor-pointer"
                 >
-                  <p className="text-xl sm:text-2xl font-black leading-none text-accent">{stats.followers}</p>
+                  <p className="text-xl sm:text-2xl font-black leading-none text-accent tabular-nums">{stats.followers}</p>
                   <p className="text-xs font-black text-muted-foreground mt-1">followers</p>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsFollowingDialogOpen(true)}
-                  className="cursor-pointer"
+                  className="hit-slop cursor-pointer"
                 >
-                  <p className="text-xl sm:text-2xl font-black leading-none text-accent">{stats.following}</p>
+                  <p className="text-xl sm:text-2xl font-black leading-none text-accent tabular-nums">{stats.following}</p>
                   <p className="text-xs font-black text-muted-foreground mt-1">following</p>
                 </button>
               </div>
@@ -503,6 +518,21 @@ export default function ProfilePage() {
             )}
           </div>
         </section>
+
+        {/* Food takes the Buddies tab, so this is the way in for those users. */}
+        {canUseFood(user) && (
+          <Link
+            href="/buddies"
+            className="flex min-h-14 items-center gap-3 rounded-full border border-border bg-card px-5 transition-transform duration-150 ease-out active:scale-[0.98]"
+          >
+            <UsersIcon className="size-5" aria-hidden="true" />
+            <span className="font-extrabold">Buddies</span>
+            <span className="flex-1 text-right text-sm font-medium text-muted-foreground">
+              {pendingBumps > 0 && `${pendingBumps} waiting on a bump back`}
+            </span>
+            <ChevronRightIcon className="size-5" aria-hidden="true" />
+          </Link>
+        )}
 
         <section aria-label="Posts" className="overflow-hidden rounded-[32px] border border-border bg-card">
           <div className="flex items-center justify-center border-b border-border pb-3 pt-4">
@@ -621,7 +651,7 @@ export default function ProfilePage() {
 
       {/* Edit Profile Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90dvh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Profile</DialogTitle>
             <DialogDescription>
@@ -697,6 +727,7 @@ export default function ProfilePage() {
                         <Input
                           {...field}
                           type="password"
+                          autoComplete="new-password"
                           placeholder="Leave empty to keep current password"
                         />
                       </FormControl>
@@ -739,7 +770,7 @@ export default function ProfilePage() {
                     <FormItem>
                       <FormLabel>Age</FormLabel>
                       <FormControl>
-                        <Input {...field} type="number" placeholder="Age" />
+                        <Input {...field} type="number" inputMode="numeric" placeholder="Age" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -786,10 +817,17 @@ export default function ProfilePage() {
                         <Input
                           {...field}
                           type="number"
+                          inputMode="decimal"
                           step="0.1"
                           placeholder="Weight"
+                          readOnly={canUseFood(user)}
                         />
                       </FormControl>
+                      {canUseFood(user) && (
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Follows your weigh-ins in Food.
+                        </p>
+                      )}
                       <FormMessage />
                     </FormItem>
                   )}
@@ -801,7 +839,7 @@ export default function ProfilePage() {
                     <FormItem>
                       <FormLabel>Height (cm)</FormLabel>
                       <FormControl>
-                        <Input {...field} type="number" placeholder="Height" />
+                        <Input {...field} type="number" inputMode="decimal" placeholder="Height" />
                       </FormControl>
                       <FormMessage />
                     </FormItem>
@@ -932,6 +970,7 @@ export default function ProfilePage() {
                       <Input
                         {...field}
                         type="number"
+                        inputMode="numeric"
                         min={0}
                         max={7}
                         value={field.value ?? ""}

@@ -133,7 +133,7 @@ export default function LibraryPage() {
   };
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <div className="mx-auto max-w-2xl px-4 pt-4">
         <PageHeader
           title="Library"
@@ -251,7 +251,7 @@ export default function LibraryPage() {
                 <button
                   type="button"
                   onClick={openCreate}
-                  className="cursor-pointer font-black text-foreground underline underline-offset-4"
+                  className="hit-slop cursor-pointer font-black text-foreground underline underline-offset-4"
                 >
                   Add your own
                 </button>
@@ -302,7 +302,7 @@ export default function LibraryPage() {
       {/* Non-modal like the workout page's form, so the Select menus inside it stay usable. */}
       <Dialog open={isCreateOpen || !!editing} modal={false}>
         <DialogContent
-          className="max-h-[90vh] max-w-2xl overflow-y-auto"
+          className="max-h-[90dvh] max-w-2xl overflow-y-auto"
           onCloseClick={closeForm}
           onEscapeKeyDown={closeForm}
           forceShowOverlay={true}

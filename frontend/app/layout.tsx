@@ -3,7 +3,7 @@ import { DotBackground } from "@/components/DotBackground";
 import { ServiceWorkerRegister } from "@/components/ServiceWorkerRegister";
 import { Toaster } from "@/components/ui/sonner";
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { IBM_Plex_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import Providers from "./providers";
 
@@ -11,6 +11,13 @@ const inter = Inter({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700", "800", "900"],
   variable: "--font-inter",
+  display: "swap",
+});
+
+const plexMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-plex-mono",
   display: "swap",
 });
 
@@ -57,11 +64,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={inter.variable}>
+    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${plexMono.variable}`}>
       <body className="antialiased font-sans bg-background text-foreground overflow-x-hidden">
         <ServiceWorkerRegister />
         <DotBackground />
-        <Toaster position="top-right" />
+        <Toaster
+          position="top-center"
+          offset={{ top: "max(16px, env(safe-area-inset-top))" }}
+          mobileOffset={{ top: "max(16px, env(safe-area-inset-top))" }}
+        />
         <Providers>
           <div className="relative z-10 min-h-screen">{children}</div>
         </Providers>

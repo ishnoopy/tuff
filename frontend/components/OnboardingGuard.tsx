@@ -1,31 +1,32 @@
 "use client";
 
+import { useUser } from "@/app/providers";
+import { PageSkeleton } from "@/components/PageSkeleton";
+import { useIsRestoring } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect } from "react";
-import { useUser } from "@/app/providers";
 
 interface OnboardingGuardProps {
   children: React.ReactNode;
 }
 
+/** Sends an account with no profile to onboarding. Everyone else sees the app at once. */
 export function OnboardingGuard({ children }: OnboardingGuardProps) {
-  const { user, isLoading } = useUser();
+  const { user } = useUser();
   const router = useRouter();
   const pathname = usePathname();
+  const isRestoring = useIsRestoring();
+  const needsOnboarding =
+    user !== null && !user.profileCompleted && pathname !== "/onboarding";
 
   useEffect(() => {
-    if (!isLoading && user && !user.profileCompleted && pathname !== "/onboarding") {
-      router.replace("/onboarding");
-    }
-  }, [isLoading, pathname, router, user]);
+    if (needsOnboarding) router.replace("/onboarding");
+  }, [needsOnboarding, router]);
 
-  if (isLoading) {
-    return null;
-  }
-
-  if (user && !user.profileCompleted && pathname !== "/onboarding") {
-    return null;
-  }
+  // Queries report "not loading, no data" until the saved cache is read, so a page
+  // drawn now would flash its empty or error screen.
+  if (isRestoring) return <PageSkeleton />;
+  if (needsOnboarding) return null;
 
   return <>{children}</>;
 }

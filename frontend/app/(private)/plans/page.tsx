@@ -4,7 +4,7 @@ import { useGeneral } from "@/app/providers";
 import { AppGuide } from "@/components/AppGuide";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
-import { LoadingState } from "@/components/LoadingState";
+import { CardSkeletons } from "@/components/PageSkeleton";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import {
@@ -248,11 +248,11 @@ export default function PlansPage() {
   // Without this the "create your first plan" screen flashes on every load and sticks on a failed request.
   if (isLoading || error) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="p-6 max-w-2xl mx-auto space-y-8">
           <PageHeader title="Plans" />
           {isLoading ? (
-            <LoadingState message="Loading plans..." />
+            <CardSkeletons label="Loading your plans" className="h-44" />
           ) : (
             <ErrorState
               title="Couldn't load your plans"
@@ -272,7 +272,7 @@ export default function PlansPage() {
   //* Empty Plans State
   if (!plans?.data || plans.data.length === 0) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="p-6 max-w-2xl mx-auto space-y-8">
           <div className="flex items-start justify-between gap-3">
             <PageHeader
@@ -374,7 +374,7 @@ export default function PlansPage() {
 
   //* Plans State
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <div className="p-4 max-w-2xl mx-auto space-y-5">
         <div className="flex items-start justify-between gap-3">
           <PageHeader

@@ -40,6 +40,7 @@ interface User {
   authProvider?: "local" | "google";
   googleId?: string;
   isPioneer?: boolean;
+  nutritionEnabled?: boolean;
   hasGymAccess?: boolean;
   selfMotivationNote?: string;
   onboardingPromiseAccepted?: boolean;

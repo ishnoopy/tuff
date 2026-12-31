@@ -31,7 +31,7 @@ export function PendingNudgeMascot() {
   // The bump is answered on the buddy board, so that is where the bubble leads; on the board itself it would only be in the way.
   const handleBubbleClick = () => router.push("/buddies");
   // On the log screen it sat on top of the set rows; the Buddies tab carries a dot there instead.
-  if (pathname.startsWith("/buddies") || pathname.startsWith("/log")) {
+  if (["/buddies", "/log", "/food"].some((path) => pathname.startsWith(path))) {
     return null;
   }
 

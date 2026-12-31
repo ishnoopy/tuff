@@ -58,6 +58,14 @@ export interface MutualItem {
   nudgeStatus?: BuddyNudgeStatus;
 }
 
+/** How many buddies bumped today and are waiting on one back. */
+export function countPendingBumps(mutuals: MutualItem[] | undefined): number {
+  return (mutuals ?? []).filter(
+    ({ isBuddy, nudgeStatus }) =>
+      isBuddy && nudgeStatus?.theyNudgedToday && !nudgeStatus.iNudgedToday,
+  ).length;
+}
+
 interface BuddyListResponse {
   data: {
     id: string;

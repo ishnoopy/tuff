@@ -3,7 +3,8 @@ import { QueryClient } from "@tanstack/react-query";
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // Matches the offline cache's lifetime; a shorter one would drop cached queries before they are saved.
+      // Counted from each app start, so it can be shorter than the stored cache's lifetime.
+      // Browser timers overflow past 24 days: a longer value would drop queries at once.
       gcTime: 24 * 60 * 60 * 1000,
       retry: (failureCount, error) => {
         if (

@@ -19,9 +19,6 @@ interface PublicProfile {
   avatar?: string;
   fitnessGoal?: string;
   activityLevel?: string;
-  age?: number;
-  weight?: number;
-  height?: number;
   isPioneer?: boolean;
   postsCount: number;
   followersCount: number;
@@ -126,7 +123,7 @@ export default function PublicProfilePage() {
   }
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <div className="p-4 max-w-2xl mx-auto space-y-4">
         <div className="rounded-[32px] border border-border bg-card p-4 shadow-sm sm:p-6">
           <div className="flex items-start gap-4 sm:gap-8">
@@ -168,23 +165,23 @@ export default function PublicProfilePage() {
 
               <div className="flex gap-5 mb-4">
                 <div className="text-center md:text-left">
-                  <span className="font-black text-accent">{profile.postsCount}</span>{" "}
+                  <span className="font-black text-accent tabular-nums">{profile.postsCount}</span>{" "}
                   <span className="text-xs font-black text-muted-foreground">posts</span>
                 </div>
                 <button
                   type="button"
                   onClick={() => setIsFollowersDialogOpen(true)}
-                  className="text-center md:text-left cursor-pointer"
+                  className="hit-slop text-center md:text-left cursor-pointer"
                 >
-                  <span className="font-black text-accent">{profile.followersCount}</span>{" "}
+                  <span className="font-black text-accent tabular-nums">{profile.followersCount}</span>{" "}
                   <span className="text-xs font-black text-muted-foreground">followers</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsFollowingDialogOpen(true)}
-                  className="text-center md:text-left cursor-pointer"
+                  className="hit-slop text-center md:text-left cursor-pointer"
                 >
-                  <span className="font-black text-accent">{profile.followingCount}</span>{" "}
+                  <span className="font-black text-accent tabular-nums">{profile.followingCount}</span>{" "}
                   <span className="text-xs font-black text-muted-foreground">following</span>
                 </button>
               </div>
@@ -197,13 +194,6 @@ export default function PublicProfilePage() {
                   <p className="text-sm font-medium">
                     {formatLabel(profile.fitnessGoal)} •{" "}
                     {profile.activityLevel && formatLabel(profile.activityLevel)}
-                  </p>
-                )}
-                {(profile.age || profile.weight || profile.height) && (
-                  <p className="text-sm text-muted-foreground">
-                    {profile.age && `${profile.age}yo`}
-                    {profile.weight && ` • ${profile.weight}kg`}
-                    {profile.height && ` • ${profile.height}cm`}
                   </p>
                 )}
               </div>

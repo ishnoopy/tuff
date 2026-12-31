@@ -51,3 +51,15 @@ export class InternalServerError extends CustomError {
     super(StatusCodes.INTERNAL_SERVER_ERROR, message);
   }
 }
+
+export class BadGatewayError extends CustomError {
+  constructor(message: string) {
+    super(StatusCodes.BAD_GATEWAY, message);
+  }
+}
+
+export class ServiceUnavailableError extends CustomError {
+  constructor(message: string) {
+    super(StatusCodes.SERVICE_UNAVAILABLE, message);
+  }
+}

@@ -211,6 +211,7 @@ export function ExerciseForm({
                 <Input
                   placeholder="e.g., 60"
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   step={1}
                   className="h-12  text-center font-semibold w-24"

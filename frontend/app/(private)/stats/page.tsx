@@ -84,7 +84,7 @@ export default function StatsPage() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="mx-auto max-w-2xl p-4">
           {header}
           <Skeleton />
@@ -95,7 +95,7 @@ export default function StatsPage() {
 
   if (error) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="mx-auto max-w-2xl p-4">
           {header}
           <ErrorState
@@ -115,7 +115,7 @@ export default function StatsPage() {
 
   if (totalLogs === 0) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="mx-auto max-w-2xl p-4">
           {header}
           <EmptyState
@@ -133,7 +133,7 @@ export default function StatsPage() {
   }
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <div className="mx-auto max-w-2xl p-4">
         {header}
 

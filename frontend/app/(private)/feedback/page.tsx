@@ -99,7 +99,7 @@ export default function FeedbackPage() {
   };
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <div className="mx-auto max-w-2xl p-4">
         <PageHeader
           title="Feedback"

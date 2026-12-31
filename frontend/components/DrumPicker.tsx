@@ -207,6 +207,7 @@ export function DrumPicker({
         <input
           autoFocus
           inputMode="decimal"
+          enterKeyHint="done"
           aria-label={label}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

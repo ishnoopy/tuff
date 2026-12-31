@@ -281,6 +281,7 @@ export default function OnboardingPage() {
                     <FieldError message={form.formState.errors.firstName?.message}>
                       <Input
                         placeholder="First name"
+                        autoComplete="given-name"
                         aria-invalid={!!form.formState.errors.firstName}
                         {...form.register("firstName")}
                       />
@@ -288,6 +289,7 @@ export default function OnboardingPage() {
                     {showLastNameField ? (
                       <Input
                         placeholder="Last name (optional)"
+                        autoComplete="family-name"
                         {...form.register("lastName")}
                       />
                     ) : (

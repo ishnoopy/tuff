@@ -2,9 +2,9 @@
 
 import { AppGuide } from "@/components/AppGuide";
 import { ErrorState } from "@/components/ErrorState";
-import { LoadingState } from "@/components/LoadingState";
 import { PageHeader } from "@/components/PageHeader";
 import { WorkoutSessions } from "@/components/WorkoutSessions";
+import { FoodTodayBanner } from "@/components/food/FoodTodayBanner";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -14,6 +14,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
   DialogContent,
@@ -25,6 +26,7 @@ import {
 import { useGetRecentLogs } from "@/hooks/query/useLog";
 import { useGetStats } from "@/hooks/query/useStats";
 import { useGetWorkoutSessions } from "@/hooks/query/useWorkoutSession";
+import { canUseFood } from "@/lib/food/access";
 import { api } from "@/lib/api";
 import { queryClient } from "@/lib/query-client";
 import { getDayName } from "@/lib/store";
@@ -343,11 +345,18 @@ export default function DashboardPage() {
   // Gate on missing data only, so a failed background refetch keeps showing cached stats.
   if (!statsData) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="p-4 max-w-2xl mx-auto space-y-4">
           {header}
           {isStatsLoading ? (
-            <LoadingState message="Loading your stats..." />
+            <div role="status" aria-label="Loading your stats" className="space-y-4">
+              <Skeleton className="h-[230px] rounded-xl sm:h-[190px]" />
+              <div className="grid grid-cols-2 gap-4">
+                <Skeleton className="h-36" />
+                <Skeleton className="h-36" />
+              </div>
+              <Skeleton className="h-64" />
+            </div>
           ) : (
             <ErrorState
               icon={AlertCircleIcon}
@@ -366,7 +375,7 @@ export default function DashboardPage() {
   }
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <Dialog
         open={isPatchNotesOpen}
         onOpenChange={(open) => {
@@ -459,6 +468,8 @@ export default function DashboardPage() {
                 </div>
               </div>
             </section>
+
+            {canUseFood(user) && <FoodTodayBanner />}
 
             {/* Reminder: Buffer used up */}
             {isBufferUsedUp && (

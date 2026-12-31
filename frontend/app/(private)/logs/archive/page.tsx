@@ -136,12 +136,12 @@ export default function LogsArchivePage() {
 
   const handlePageChange = (newPage: number) => {
     setPage(newPage);
-    router.push(`/logs/archive?page=${newPage}`, { scroll: false });
+    router.replace(`/logs/archive?page=${newPage}`, { scroll: false });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <div className="mx-auto max-w-2xl p-4">
         <BackButton href="/log" />
         <PageHeader

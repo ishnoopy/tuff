@@ -215,6 +215,7 @@ function FindPeople() {
         />
         <Input
           type="search"
+          enterKeyHint="search"
           autoComplete="off"
           aria-label="Search people by name or username"
           placeholder="Search by name or username"
@@ -294,7 +295,7 @@ export default function BuddiesPage() {
           : `${trainedToday} of ${buddies.length} trained today.`;
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <div className="mx-auto max-w-2xl space-y-6 p-4">
         <PageHeader
           title="Buddies"

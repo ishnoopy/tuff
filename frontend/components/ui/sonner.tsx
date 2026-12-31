@@ -29,7 +29,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         classNames: {
           toast:
             "group rounded-[24px] border border-border bg-card px-4 py-3 text-foreground shadow-lg",
-          title: "text-sm font-black leading-tight text-foreground",
+          title: "text-sm font-black leading-tight text-balance text-foreground",
           description:
             "text-sm font-medium leading-snug text-muted-foreground",
           icon: "text-foreground",

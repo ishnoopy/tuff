@@ -40,6 +40,8 @@ export interface IUser {
 
   // personalized fields
   isPioneer?: boolean;
+  nutritionEnabled?: boolean;
+  nutritionAiUnlimited?: boolean;
   hasGymAccess?: boolean;
   selfMotivationNote?: string;
   onboardingPromiseAccepted?: boolean;
@@ -93,6 +95,8 @@ export interface IUserModel {
 
   // personalized fields
   is_pioneer?: boolean;
+  nutrition_enabled?: boolean;
+  nutrition_ai_unlimited?: boolean;
   has_gym_access?: boolean;
   self_motivation_note?: string;
   onboarding_promise_accepted?: boolean;
@@ -157,6 +161,10 @@ const UserSchema = new mongoose.Schema(
 
     // personalized fields
     is_pioneer: { type: Boolean, default: false },
+    // Set by hand in the database, like is_pioneer.
+    nutrition_enabled: { type: Boolean, default: false },
+    // Also set by hand: no daily cap on AI drafts.
+    nutrition_ai_unlimited: { type: Boolean, default: false },
     has_gym_access: { type: Boolean },
     self_motivation_note: { type: String, maxlength: 280 },
     onboarding_promise_accepted: { type: Boolean, default: false },
