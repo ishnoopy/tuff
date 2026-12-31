@@ -1,7 +1,8 @@
 "use client";
 
 import BackButton from "@/components/BackButton";
-import { LoadingState } from "@/components/LoadingState";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useGoBack } from "@/hooks/useGoBack";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import {
@@ -27,7 +28,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { CheckIcon, DumbbellIcon, PlusIcon, XIcon } from "lucide-react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
@@ -69,7 +70,7 @@ const updateLog = async ({
 
 export default function EditLogPage() {
   const params = useParams();
-  const router = useRouter();
+  const goBack = useGoBack("/logs/archive");
   const queryClient = useQueryClient();
   const logId = params.id as string;
 
@@ -109,7 +110,7 @@ export default function EditLogPage() {
       queryClient.invalidateQueries({ queryKey: ["logs"] });
       queryClient.invalidateQueries({ queryKey: ["log", logId] });
       toast.success("Log updated successfully");
-      router.push("/logs/archive");
+      goBack();
     },
     onError: (error: Error) => {
       console.error("Failed to update log", error);
@@ -130,12 +131,25 @@ export default function EditLogPage() {
   }
 
   if (isLoading) {
-    return <LoadingState />;
+    return (
+      <div className="min-h-screen bg-background pb-nav">
+        <div className="mx-auto max-w-2xl space-y-6 p-6">
+          <BackButton href="/logs/archive" />
+          <PageHeader title="Edit Log" />
+          <Skeleton
+            role="status"
+            aria-hidden={false}
+            aria-label="Loading this log"
+            className="h-96"
+          />
+        </div>
+      </div>
+    );
   }
 
   if (error || !log) {
     return (
-      <div className="min-h-screen bg-background pb-24">
+      <div className="min-h-screen bg-background pb-nav">
         <div className="p-6 max-w-2xl mx-auto">
           <BackButton href="/logs/archive" />
           <PageHeader
@@ -148,7 +162,7 @@ export default function EditLogPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background pb-24">
+    <div className="min-h-screen bg-background pb-nav">
       <div className="p-6 max-w-2xl mx-auto space-y-6">
         <BackButton href="/logs/archive" />
         <PageHeader
@@ -365,7 +379,7 @@ export default function EditLogPage() {
                       variant="outline"
                       size="lg"
                       className="flex-1"
-                      onClick={() => router.push("/logs/archive")}
+                      onClick={goBack}
                     >
                       Cancel
                     </Button>

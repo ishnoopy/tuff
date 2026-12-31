@@ -18,6 +18,7 @@ import { fromZonedTime, toZonedTime } from "date-fns-tz";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Dumbbell } from "lucide-react";
 import Image from "next/image";
+import { useGoBack } from "@/hooks/useGoBack";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 
@@ -97,6 +98,7 @@ function StatTile({
 
 export default function SessionSummaryPage() {
   const router = useRouter();
+  const goBack = useGoBack("/log");
   const reduceMotion = useReducedMotion();
   const [session, setSession] = useState<FinishedWorkoutSession | null>(null);
   const [isReady, setIsReady] = useState(false);
@@ -161,7 +163,7 @@ export default function SessionSummaryPage() {
           Finish a workout from the log to see your session summary here.
         </p>
         <Button
-          onClick={() => router.push("/log")}
+          onClick={() => router.replace("/log")}
           className="h-11 rounded-full px-6 font-black"
         >
           Go to log
@@ -322,7 +324,7 @@ export default function SessionSummaryPage() {
 
         <motion.div {...fadeUp(1.0 + logs.length * 0.07)} className="mt-8">
           <Button
-            onClick={() => router.push("/dashboard")}
+            onClick={() => router.replace("/dashboard")}
             className="h-12 w-full rounded-full text-base font-black"
           >
             See you tomorrow
@@ -335,7 +337,7 @@ export default function SessionSummaryPage() {
             />
           )}
           <button
-            onClick={() => router.push("/log")}
+            onClick={goBack}
             className="mt-1 h-11 w-full text-xs font-black text-muted-foreground transition-colors hover:text-foreground"
           >
             Back to log

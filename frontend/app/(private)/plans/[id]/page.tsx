@@ -4,7 +4,8 @@ import { AppGuide } from "@/components/AppGuide";
 import BackButton from "@/components/BackButton";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
-import { LoadingState } from "@/components/LoadingState";
+import { CardSkeletons } from "@/components/PageSkeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { MultiStepDialog } from "@/components/MultiStepDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -157,7 +158,7 @@ export default function PlanDetailPage() {
       enableToast: true,
       queryKey: ["plan", id],
       onSuccess: () => {
-        router.push("/plans");
+        router.replace("/plans");
       },
     });
 
@@ -230,12 +231,20 @@ export default function PlanDetailPage() {
   };
 
   if (isPlanLoading) {
-    return <LoadingState message="Loading plan details..." />;
+    return (
+      <div className="min-h-screen pb-nav">
+        <div className="mx-auto max-w-2xl space-y-5 p-4">
+          <BackButton href="/plans" />
+          <Skeleton className="h-9 w-1/2" />
+          <CardSkeletons label="Loading this plan" />
+        </div>
+      </div>
+    );
   }
 
   if (planError) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="p-4 max-w-2xl mx-auto space-y-5">
           <BackButton href="/plans" />
           <ErrorState
@@ -248,7 +257,7 @@ export default function PlanDetailPage() {
             }
             action={{
               label: "Back to Plans",
-              onClick: () => router.push("/plans"),
+              onClick: () => router.replace("/plans"),
             }}
           />
         </div>
@@ -258,7 +267,7 @@ export default function PlanDetailPage() {
 
   if (!planData) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="p-4 max-w-2xl mx-auto space-y-5">
           <BackButton href="/plans" />
           <EmptyState
@@ -267,7 +276,7 @@ export default function PlanDetailPage() {
             description="The workout plan you're looking for doesn't exist or has been deleted"
             action={{
               label: "Back to Plans",
-              onClick: () => router.push("/plans"),
+              onClick: () => router.replace("/plans"),
             }}
           />
         </div>
@@ -276,7 +285,7 @@ export default function PlanDetailPage() {
   }
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <div className="p-4 max-w-2xl mx-auto space-y-5">
         <div className="flex items-center justify-between">
           <BackButton href="/plans" />
@@ -460,7 +469,7 @@ export default function PlanDetailPage() {
             onOpenChange={handleDialogClose}
             showProgress={false}
             showStepNumbers={false}
-            className="max-w-2xl max-h-[90vh] overflow-y-auto"
+            className="max-w-2xl max-h-[90dvh] overflow-y-auto"
             finishText={
               isCreateWorkoutPending ? "Loading..." : "Create Workout"
             }

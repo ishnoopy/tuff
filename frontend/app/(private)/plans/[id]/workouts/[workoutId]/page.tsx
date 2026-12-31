@@ -6,7 +6,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { ExerciseForm } from "@/components/ExerciseForm";
 import ExerciseImage, { exerciseImageUrl } from "@/components/ExerciseImage";
-import { LoadingState } from "@/components/LoadingState";
+import { CardSkeletons } from "@/components/PageSkeleton";
+import { Skeleton } from "@/components/ui/skeleton";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -360,11 +361,11 @@ export default function WorkoutDetailPage() {
   // Loading State
   if (isLoading) {
     return (
-      <div className="min-h-screen pb-24">
-        <div className="p-4 max-w-2xl mx-auto">
+      <div className="min-h-screen pb-nav">
+        <div className="mx-auto max-w-2xl space-y-5 p-4">
           <BackButton href={`/plans/${id}`} />
-          <PageHeader title="Loading..." subtitle="Loading workout details" />
-          <LoadingState message="Loading workout..." />
+          <Skeleton className="h-9 w-1/2" />
+          <CardSkeletons label="Loading this workout" />
         </div>
       </div>
     );
@@ -373,7 +374,7 @@ export default function WorkoutDetailPage() {
   // Error State
   if (error) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="p-4 max-w-2xl mx-auto">
           <BackButton href={`/plans/${id}`} />
           <PageHeader title="Workout" />
@@ -399,7 +400,7 @@ export default function WorkoutDetailPage() {
   // No Workout Found
   if (!workoutData) {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="p-4 max-w-2xl mx-auto">
           <BackButton href={`/plans/${id}`} />
           <EmptyState
@@ -408,7 +409,7 @@ export default function WorkoutDetailPage() {
             description="This workout doesn't exist or has been deleted"
             action={{
               label: "Back to Plan",
-              onClick: () => router.push(`/plans/${id}`),
+              onClick: () => router.replace(`/plans/${id}`),
             }}
           />
         </div>
@@ -416,7 +417,7 @@ export default function WorkoutDetailPage() {
     );
   }
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <div className="p-4 max-w-2xl mx-auto space-y-5">
         <BackButton href={`/plans/${id}`} />
 
@@ -666,7 +667,7 @@ export default function WorkoutDetailPage() {
         {/* Add/Edit Exercise Dialog */}
         <Dialog open={isAddDialogOpen || !!editingExercise} modal={false}>
           <DialogContent
-            className="max-w-2xl max-h-[90vh] overflow-y-auto"
+            className="max-w-2xl max-h-[90dvh] overflow-y-auto"
             onCloseClick={closeDialogs}
             onEscapeKeyDown={() => {
               closeDialogs();
@@ -735,6 +736,7 @@ export default function WorkoutDetailPage() {
                           <Input
                             placeholder="e.g., 120"
                             type="number"
+                            inputMode="numeric"
                             min={0}
                             step={1}
                             className="h-12  text-center font-semibold w-24"
@@ -869,6 +871,8 @@ export default function WorkoutDetailPage() {
                 <Input
                   id="restTime"
                   type="number"
+                  inputMode="numeric"
+                  enterKeyHint="done"
                   min={0}
                   step={1}
                   defaultValue={editingRestTime?.currentRestTime ?? 0}

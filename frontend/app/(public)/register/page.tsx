@@ -149,6 +149,8 @@ export default function RegisterPage() {
                       <FormControl>
                         <Input
                           type="email"
+                          autoComplete="email"
+                          enterKeyHint="next"
                           placeholder="john.doe@example.com"
                           className="h-12 bg-background/60"
                           {...field}
@@ -168,6 +170,8 @@ export default function RegisterPage() {
                       <FormControl>
                         <Input
                           type="password"
+                          autoComplete="new-password"
+                          enterKeyHint="next"
                           placeholder="••••••••"
                           className="h-12 bg-background/60"
                           {...field}
@@ -187,6 +191,8 @@ export default function RegisterPage() {
                       <FormControl>
                         <Input
                           type="password"
+                          autoComplete="new-password"
+                          enterKeyHint="go"
                           placeholder="••••••••"
                           className="h-12 bg-background/60"
                           {...field}

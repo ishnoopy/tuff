@@ -1350,7 +1350,7 @@ export default function LogPage() {
 
   if (activePlanId === "") {
     return (
-      <div className="min-h-screen pb-24">
+      <div className="min-h-screen pb-nav">
         <div className="p-4 max-w-2xl mx-auto space-y-5">
           <div className="flex items-center justify-between">
             <PageHeader title="Log" subtitle="Pick a plan before you train" />
@@ -1384,7 +1384,7 @@ export default function LogPage() {
   }
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       <PostSessionCheer cheer={cheer} />
 
       <div className="p-4 max-w-2xl mx-auto space-y-3">
@@ -1841,7 +1841,7 @@ export default function LogPage() {
                                       })
                                     }
                                     aria-label={`Swap ${exercise.name} for this session`}
-                                    className="relative ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1.5 text-foreground outline-none transition-colors after:absolute after:-inset-1.5 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                    className="relative ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-1.5 text-foreground outline-none transition-colors after:absolute after:-inset-x-1.5 after:-inset-y-2 hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50"
                                   >
                                     <ArrowLeftRight
                                       className="h-3.5 w-3.5 shrink-0"
@@ -1865,7 +1865,7 @@ export default function LogPage() {
                                     disabled={isTimerRunning}
                                     className={cn(
                                       !isSessionActive && "ml-auto",
-                                      "flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 transition-colors",
+                                      "relative flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1.5 transition-colors after:absolute after:-inset-y-2 after:inset-x-0",
                                       isTimerRunning
                                         ? "bg-muted/20 border-border/30 text-muted-foreground/50 cursor-not-allowed"
                                         : "bg-secondary border-secondary text-primary hover:bg-secondary/90 cursor-pointer",
@@ -1894,7 +1894,7 @@ export default function LogPage() {
                                       })
                                     }
                                     aria-label={`Edit rest time for ${exercise.name}`}
-                                    className="relative flex shrink-0 cursor-pointer items-center rounded-full border border-border bg-card p-1.5 text-muted-foreground outline-none transition-colors after:absolute after:-inset-1.5 hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                                    className="relative flex shrink-0 cursor-pointer items-center rounded-full border border-border bg-card p-1.5 text-muted-foreground outline-none transition-colors after:absolute after:-inset-x-1.5 after:-inset-y-2.5 hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                                   >
                                     <Pencil
                                       className="h-3.5 w-3.5"
@@ -2055,7 +2055,7 @@ export default function LogPage() {
                                   type="button"
                                   variant="outline"
                                   size="sm"
-                                  className="w-full h-8 text-xs border-dashed"
+                                  className="w-full h-11 text-xs border-dashed"
                                   onClick={() => {
                                     setEditSets((prev) => {
                                       const lastSet = prev[prev.length - 1];
@@ -2080,7 +2080,7 @@ export default function LogPage() {
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    className="flex-1 h-8 text-xs"
+                                    className="flex-1 h-11 text-xs"
                                     onClick={cancelEditingLog}
                                     disabled={updateLogMutation.isPending}
                                   >
@@ -2089,7 +2089,7 @@ export default function LogPage() {
                                   <Button
                                     type="button"
                                     size="sm"
-                                    className="flex-1 h-8 text-xs"
+                                    className="flex-1 h-11 text-xs"
                                     onClick={() => saveEditedLog(logData.id)}
                                     disabled={
                                       updateLogMutation.isPending ||
@@ -2116,7 +2116,7 @@ export default function LogPage() {
                                         type="button"
                                         variant="ghost"
                                         size="sm"
-                                        className="h-7 px-2 text-[11px] text-muted-foreground hover:text-accent"
+                                        className="h-7 px-2 text-[11px] text-muted-foreground after:-inset-2.5 hover:text-accent"
                                         onClick={() => startEditingLog(logData)}
                                       >
                                         <Pencil className="h-3 w-3 mr-1" />
@@ -2350,7 +2350,7 @@ export default function LogPage() {
                                                       type="button"
                                                       variant="ghost"
                                                       size="icon"
-                                                      className="ml-2 size-9 shrink-0 text-muted-foreground"
+                                                      className="relative ml-2 size-9 shrink-0 text-muted-foreground after:absolute after:-inset-[5px]"
                                                       aria-label={`Remove set ${idx + 1}`}
                                                       onClick={() => removeSet(exercise.id, idx)}
                                                     >

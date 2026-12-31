@@ -60,7 +60,7 @@ jobs:
         run: pnpm test
 
   frontend-checks:
-    name: Frontend lint and type check
+    name: Frontend lint, type check and tests
     runs-on: ubuntu-latest
 
     steps:
@@ -93,6 +93,10 @@ jobs:
       - name: Type check
         working-directory: frontend
         run: npx tsc --noEmit
+
+      - name: Run tests
+        working-directory: frontend
+        run: pnpm test
 
   build-and-push:
     name: Build and push ${{ matrix.service }} image

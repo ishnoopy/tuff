@@ -170,7 +170,7 @@ export default function UtilityPage() {
   const strokeDashoffset = circumference - progress * circumference;
 
   return (
-    <div className="min-h-screen pb-24">
+    <div className="min-h-screen pb-nav">
       {/* Hidden audio element */}
       <audio ref={audioRef} src="/alarm.mp3" />
 
@@ -428,6 +428,8 @@ export default function UtilityPage() {
           <div className="flex items-center space-x-2">
             <Input
               type="number"
+              inputMode="numeric"
+              enterKeyHint="done"
               placeholder="Minutes"
               value={customMinutes}
               onChange={(e) => setCustomMinutes(e.target.value)}

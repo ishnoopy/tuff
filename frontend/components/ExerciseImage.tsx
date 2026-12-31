@@ -76,7 +76,7 @@ export default function ExerciseImage({
             <DialogTitle>{alt}</DialogTitle>
             <DialogDescription>Full size exercise image</DialogDescription>
           </DialogHeader>
-          <div className="relative w-full h-[50vh]">
+          <div className="relative w-full h-[50dvh]">
             <Image
               src={src}
               alt={alt}

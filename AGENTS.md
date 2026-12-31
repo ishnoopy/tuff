@@ -41,6 +41,9 @@ cd backend && pnpm test
 
 # Run a single test file
 cd backend && pnpm vitest run src/path/to/file.test.ts
+
+# Run frontend tests (Vitest; pure functions under lib/, hooks/ and components/)
+cd frontend && pnpm test
 ```
 
 Tests that call the HTTP app (`app.request(...)`) pass through the rate limiter, so they need Redis on `localhost:6379`. Service-level tests mock the repositories and need nothing running.
@@ -99,6 +102,22 @@ New logs and finished sessions are queued, not sent directly. Their request, ret
 
 Each queued log carries a device-made `clientId`; the server returns the saved log when it sees the same id again, so retries cannot duplicate.
 
+Rules for anything that can be saved offline:
+
+- The device makes the id, and the endpoint accepts the same request twice without a second record.
+- Never disable a button on `isPending` for a queued save. With no signal it stays pending, and the button stays dead.
+- Do not patch the cache with `setQueryData` in `onMutate` for a queued save. Read the queue and merge it into the list, as `lib/food/` does.
+- A query a screen needs with no signal goes in `OFFLINE_QUERY_KEYS`.
+
+### Phone UI rules
+
+- **Back:** use `BackButton` or `useGoBack`. After a save or delete, go back or `router.replace`; a `push` makes the back swipe reopen the form.
+- **Loading:** show `Skeleton` shapes, only while there is no data. Cached data stays on screen during a refetch.
+- **Tap areas:** 44px. If the control must look smaller, add `hit-slop`.
+- **Bottom padding:** pages use `pb-nav`, which clears the nav and the home bar.
+- **Inputs:** set `inputMode`, `enterKeyHint` and `autoComplete`.
+- **Motion:** 200ms or less, on `transform` and `opacity`. Do not animate what the user does many times a day.
+
 ### Authentication
 
 JWT stored in HttpOnly cookies: a 15-minute `access_token` and a 30-day `refresh_token`. The `apiFetch` wrapper in `lib/api.ts` automatically refreshes tokens on 401 and retries the original request — no manual handling needed in feature code.
@@ -114,7 +133,7 @@ Configured in `lib/api.ts`; do not hardcode URLs in feature code.
 
 ### Path Alias
 
-Frontend uses `@/*` → `./src/*` (configured in `tsconfig.json`).
+Frontend uses `@/*` → `./*`, the `frontend/` folder itself (configured in `tsconfig.json`).
 
 ## CI/CD
 

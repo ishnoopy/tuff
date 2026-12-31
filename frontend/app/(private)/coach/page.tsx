@@ -105,7 +105,7 @@ export default function CoachPage() {
   }
 
   return (
-    <div className="min-h-screen pb-24 flex flex-col">
+    <div className="min-h-screen pb-nav flex flex-col">
       {/* Header */}
       <div className="border-b border-border bg-background">
         <div className="max-w-2xl mx-auto px-4 pt-6 pb-4 flex items-center justify-between">
@@ -251,7 +251,7 @@ export default function CoachPage() {
         <div className="max-w-2xl mx-auto px-4 py-3 space-y-2">
           {/* Quick Prompts Section */}
           {showQuickPrompts && (
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-2">
               {quickPrompts.map((prompt) => (
                 <Button
                   key={prompt.text}
@@ -260,7 +260,7 @@ export default function CoachPage() {
                   size="sm"
                   disabled={isLoading}
                   onClick={() => handleQuickPrompt(prompt)}
-                  className="h-8 text-xs px-2.5 py-0"
+                  className="px-3 text-xs"
                 >
                   {prompt.text}
                 </Button>
@@ -292,6 +292,7 @@ export default function CoachPage() {
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={handleKeyDown}
                 placeholder="Type a message..."
+                enterKeyHint="send"
                 className={cn(
                   "min-h-12 pr-16",
                   isOverLimit && "border-destructive",
@@ -421,7 +422,7 @@ function ConversationPanel({
             type="button"
             variant="ghost"
             size="icon"
-            className="size-7"
+            className="-mr-3"
             onClick={onClose}
             aria-label="Close history"
           >

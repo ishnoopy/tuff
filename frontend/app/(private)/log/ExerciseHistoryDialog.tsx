@@ -110,7 +110,7 @@ export default function ExerciseHistoryDialog({
 
   return (
     <DialogContent
-      className="max-w-[90vw] sm:max-w-[500px] p-4 space-y-4 text-xs max-h-[90vh] overflow-y-auto"
+      className="max-w-[90vw] sm:max-w-[500px] p-4 space-y-4 text-xs max-h-[90dvh] overflow-y-auto"
       showCloseButton={true}
       onInteractOutside={(e) => {
         e.stopPropagation();

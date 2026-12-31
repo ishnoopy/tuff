@@ -38,7 +38,7 @@
   --font-sans: var(--font-inter);
   --font-serif: var(--font-inter);
   --font-display: var(--font-inter);
-  --font-mono: "IBM Plex Mono", monospace;
+  --font-mono: var(--font-plex-mono), monospace;
   --radius: 0.75rem;
   --shadow-x: 0px;
   --shadow-y: 10px;
@@ -94,7 +94,7 @@
   --font-sans: var(--font-inter);
   --font-serif: var(--font-inter);
   --font-display: var(--font-inter);
-  --font-mono: "IBM Plex Mono", monospace;
+  --font-mono: var(--font-plex-mono), monospace;
   --radius: 0.75rem;
   --shadow-2xs: 0 2px 8px -6px rgb(29 26 20 / 0.16);
   --shadow-xs: 0 4px 12px -8px rgb(29 26 20 / 0.18);
@@ -140,7 +140,7 @@
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
   --font-sans: var(--font-inter);
-  --font-mono: "IBM Plex Mono", monospace;
+  --font-mono: var(--font-plex-mono), monospace;
   --font-serif: var(--font-inter);
   --font-display: var(--font-inter);
   --radius-sm: calc(var(--radius) - 6px);
@@ -155,6 +155,21 @@
   --shadow-lg: var(--shadow-lg);
   --shadow-xl: var(--shadow-xl);
   --shadow-2xl: var(--shadow-2xl);
+}
+
+/* Grows a small control's tap area by 8px on every side without moving anything. */
+@utility hit-slop {
+  position: relative;
+  &::after {
+    content: "";
+    position: absolute;
+    inset: -0.5rem;
+  }
+}
+
+/* Clears the floating bottom nav, including the phone's home bar. */
+@utility pb-nav {
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom));
 }
 
 @media (max-width: 640px) {
@@ -173,6 +188,33 @@
 
 html {
   background: var(--background);
+  /* A pull-to-refresh mid-workout would reload the app. */
+  overscroll-behavior-y: contain;
+}
+
+/* Stops a fast double tap from zooming. Pinch zoom still works. */
+a,
+button,
+input,
+label,
+select,
+summary,
+textarea,
+[role="button"],
+[role="spinbutton"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Digits keep one width, so numbers do not jiggle while they change. */
+input[type="number"],
+[inputmode="decimal"],
+[inputmode="numeric"],
+time,
+[role="timer"],
+[role="spinbutton"],
+.recharts-cartesian-axis-tick-value {
+  font-variant-numeric: tabular-nums;
 }
 
 body {
@@ -189,6 +231,30 @@ h6,
 .font-serif,
 .font-display {
   font-family: var(--font-display);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+/* Smoother card corners where the browser can draw them. Pills and circles stay round. */
+@supports (corner-shape: squircle) {
+  .rounded-xl,
+  .rounded-2xl,
+  .rounded-3xl,
+  [class*="rounded-[2"]:not([class*="rounded-full"]),
+  [class*="rounded-[3"]:not([class*="rounded-full"]) {
+    corner-shape: squircle;
+  }
 }
 
 ::selection {

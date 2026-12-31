@@ -223,6 +223,7 @@ export default function Login() {
                         {...field}
                         type="email"
                         autoComplete="email"
+                        enterKeyHint="next"
                         placeholder="you@example.com"
                         className="h-12 bg-background/60"
                         disabled={loginMutation.isPending}
@@ -249,6 +250,7 @@ export default function Login() {
                           {...field}
                           type={showPassword ? "text" : "password"}
                           autoComplete="current-password"
+                          enterKeyHint="go"
                           placeholder="••••••••"
                           className="h-12 bg-background/60 pr-12"
                           disabled={loginMutation.isPending}
@@ -257,7 +259,7 @@ export default function Login() {
                         <button
                           type="button"
                           onClick={togglePasswordVisibility}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 rounded-(--radius) p-1"
+                          className="absolute right-0.5 top-1/2 flex size-11 -translate-y-1/2 items-center justify-center text-muted-foreground hover:text-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 rounded-full"
                           aria-label={
                             showPassword ? "Hide password" : "Show password"
                           }
