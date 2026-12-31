@@ -16,6 +16,18 @@ export class NetworkError extends Error {
   }
 }
 
+/** The server answered with a failure. `status` tells a passing outage from a request it will never accept. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly retryAfterSeconds?: number,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
 /**
  * `refreshed`: new cookies are set. `rejected`: the server refused the refresh
  * token, so the session is over. `unavailable`: the answer never came or was
@@ -124,22 +136,22 @@ export async function apiFetch<T = unknown>(
     }
 
     redirectToLogin();
-    throw new Error(await readErrorMessage(res));
+    throw new ApiError(await readErrorMessage(res), res.status);
   }
 
   if (res.status === 429) {
-    const retryAfter = res.headers.get("Retry-After");
-    toast.error(
-      `Too many requests. Please try again in ${retryAfter} seconds.`,
-    );
-    throw new Error(
-      `Too many requests. Please try again in ${retryAfter} seconds.`,
-    );
+    const retryAfter = Number(res.headers.get("Retry-After")) || undefined;
+    const message = retryAfter
+      ? `Too many requests. Please try again in ${retryAfter} seconds.`
+      : "Too many requests. Please try again soon.";
+    // One id, so a queued save retrying in the background does not stack toasts.
+    toast.error(message, { id: "rate-limited" });
+    throw new ApiError(message, res.status, retryAfter);
   }
 
   // Handle other errors
   if (!res.ok) {
-    throw new Error(await readErrorMessage(res));
+    throw new ApiError(await readErrorMessage(res), res.status);
   }
 
   return res.json();

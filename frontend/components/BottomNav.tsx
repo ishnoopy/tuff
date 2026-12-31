@@ -1,9 +1,12 @@
 "use client";
 
 import { useUser } from "@/app/providers";
-import { useMutuals } from "@/hooks/query/useBuddies";
+import { countPendingBumps, useMutuals } from "@/hooks/query/useBuddies";
+import { getStats } from "@/hooks/query/useStats";
+import { canUseFood } from "@/lib/food/access";
 import { api } from "@/lib/api";
 import { clearOfflineCache } from "@/lib/offlineQueue";
+import { queryClient } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
@@ -20,6 +23,7 @@ import {
   MoonIcon,
   SunIcon,
   UserIcon,
+  UtensilsIcon,
   WrenchIcon,
 } from "lucide-react";
 import { useTheme } from "next-themes";
@@ -36,6 +40,10 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+
+/** Focused tasks with their own save button; the nav would sit on top of it. */
+const TASK_ROUTES = /\/add$|^\/food\/(targets|foods|recipes|check-in)/;
+
 interface Plan {
   id: string;
   title: string;
@@ -49,7 +57,7 @@ const logout = async () => {
 export default function BottomNav({ className }: { className?: string }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { user } = useUser();
+  const { user, isLoading: isUserLoading } = useUser();
   const { setTheme, resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
   const [isVisible, setIsVisible] = useState(true);
@@ -79,15 +87,12 @@ export default function BottomNav({ className }: { className?: string }) {
 
   const hasNoPlans = !plansData?.data || plansData.data.length === 0;
 
-  // A buddy bumped today and is waiting on one back.
   const { data: mutuals } = useMutuals(user?.username);
-  const hasPendingBump =
-    mutuals?.some(
-      (item) =>
-        item.isBuddy &&
-        item.nudgeStatus?.theyNudgedToday &&
-        !item.nudgeStatus?.iNudgedToday,
-    ) ?? false;
+  const pendingBumps = countPendingBumps(mutuals);
+  const hasNutrition = canUseFood(user);
+  // Food takes the Buddies tab, so the bump signal moves to the account menu that now holds Buddies.
+  const showBumpOnProfile =
+    hasNutrition && pendingBumps > 0 && !pathname.startsWith("/buddies");
 
   const logoutMutation = useMutation({
     mutationFn: logout,
@@ -114,12 +119,14 @@ export default function BottomNav({ className }: { className?: string }) {
 
   const navItems = [
     { href: "/dashboard", icon: HomeIcon, label: "Home" },
-    {
-      href: "/buddies",
-      icon: UsersIcon,
-      label: "Buddies",
-      showPulse: hasPendingBump,
-    },
+    hasNutrition
+      ? { href: "/food", icon: UtensilsIcon, label: "Food" }
+      : {
+          href: "/buddies",
+          icon: UsersIcon,
+          label: "Buddies",
+          showPulse: pendingBumps > 0,
+        },
     {
       href: "/plans",
       icon: DumbbellIcon,
@@ -171,8 +178,8 @@ export default function BottomNav({ className }: { className?: string }) {
     };
   }, []);
 
-  // The exercise picker is a focused task with its own bottom action bar.
-  if (pathname.endsWith("/add")) return null;
+  // The tabs depend on the account, so showing them early would swap one under a thumb.
+  if (TASK_ROUTES.test(pathname) || isUserLoading) return null;
 
   return (
     <motion.nav
@@ -258,6 +265,15 @@ export default function BottomNav({ className }: { className?: string }) {
                 href={item.href}
                 className="flex-1 relative rounded-full"
                 aria-current={isActive ? "page" : undefined}
+                onPointerDown={() => {
+                  // The nav itself keeps plans and buddies fresh, so only Home's data is worth a head start.
+                  if (item.href === "/dashboard" && !isActive) {
+                    void queryClient.prefetchQuery({
+                      queryKey: ["stats"],
+                      queryFn: getStats,
+                    });
+                  }
+                }}
                 onClick={triggerPressHapticFeedback}
               >
                 {navContent}
@@ -271,7 +287,11 @@ export default function BottomNav({ className }: { className?: string }) {
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 onClick={triggerPressHapticFeedback}
-                aria-label="Account menu"
+                aria-label={
+                  showBumpOnProfile
+                    ? `Account menu, ${pendingBumps} waiting on a bump back`
+                    : "Account menu"
+                }
                 className={cn(
                   "flex min-h-12 flex-1 flex-col items-center justify-center gap-0.5 rounded-full py-1.5 px-2 transition-colors font-black",
                   pathname.startsWith("/profile")
@@ -290,6 +310,9 @@ export default function BottomNav({ className }: { className?: string }) {
                     />
                   ) : (
                     <UserIcon className="h-5 w-5" />
+                  )}
+                  {showBumpOnProfile && (
+                    <span className="absolute -top-0.5 -right-1 z-20 size-2.5 rounded-full bg-primary ring-2 ring-sidebar" />
                   )}
                   <span className="absolute -bottom-1 -right-1 z-10 inline-flex size-4 items-center justify-center rounded-full border border-sidebar-border bg-sidebar-primary">
                     <ChevronUpIcon className="size-3 text-sidebar-primary-foreground" />
@@ -310,6 +333,23 @@ export default function BottomNav({ className }: { className?: string }) {
                   <UserIcon className="mr-2 h-4 w-4" /> Profile
                 </Link>
               </DropdownMenuItem>
+
+              {hasNutrition && (
+                <DropdownMenuItem asChild>
+                  <Link
+                    href="/buddies"
+                    className="cursor-pointer rounded-lg"
+                    onClick={triggerPressHapticFeedback}
+                  >
+                    <UsersIcon className="mr-2 h-4 w-4" /> Buddies
+                    {pendingBumps > 0 && (
+                      <span className="ml-auto rounded-full bg-primary px-2 font-mono text-xs font-semibold tabular-nums text-primary-foreground">
+                        {pendingBumps}
+                      </span>
+                    )}
+                  </Link>
+                </DropdownMenuItem>
+              )}
 
               <DropdownMenuItem asChild>
                 <Link
